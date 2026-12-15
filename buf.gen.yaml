@@ -1,0 +1,18 @@
+version: v2
+
+# Generated code is written to proto/gen/<proto path>.
+clean: true
+
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/rickyroynardson/go-jobq/proto/gen
+
+plugins:
+  - local: protoc-gen-go
+    out: proto/gen
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: proto/gen
+    opt: paths=source_relative

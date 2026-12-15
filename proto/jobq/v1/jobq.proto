@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package jobq.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+service JobQueueService {
+  rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
+  rpc Dequeue(DequeueRequest) returns (DequeueResponse);
+}
+
+// JobState mirrors the job_state enum in postgres schema.
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_QUEUED = 1;
+  JOB_STATE_RUNNING = 2;
+  JOB_STATE_SUCCEEDED = 3;
+}
+
+message Job {
+  string id = 1;
+  string queue = 2;
+  string type = 3;
+  google.protobuf.Struct payload = 4;
+  JobState state = 5;
+  google.protobuf.Timestamp run_at = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message EnqueueRequest {
+  string queue = 1;
+  string type = 2;
+  google.protobuf.Struct payload = 3;
+  // Optional earliest run time. Defaults to now when unset
+  // set in the future to schedule a delayed job.
+  google.protobuf.Timestamp run_at = 4;
+}
+
+message EnqueueResponse {
+  Job job = 1;
+}
+
+message DequeueRequest {
+  // Queues to pull from. Empty means any queue.
+  repeated string queues = 1;
+  // How long the claim is valid before the job is considered
+  // abandoned and eligible for re-delivery. 0 means server default.
+  int32 lease_seconds = 2;
+}
+
+message DequeueResponse {
+  // Unset when no job is currently ready.
+  Job job = 1;
+}
