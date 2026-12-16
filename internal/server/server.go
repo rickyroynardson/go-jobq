@@ -1,0 +1,122 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/rickyroynardson/go-jobq/internal/dto"
+	"github.com/rickyroynardson/go-jobq/internal/repository"
+	jobqv1 "github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1"
+)
+
+// JobRepository defines the job operations used by the gRPC handlers.
+type JobRepository interface {
+	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error)
+	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Job, error)
+}
+
+type Server struct {
+	jobqv1.UnimplementedJobQueueServiceServer
+
+	jobs         JobRepository
+	defaultLease time.Duration
+}
+
+func New(jobs JobRepository, defaultLease time.Duration) *Server {
+	return &Server{jobs: jobs, defaultLease: defaultLease}
+}
+
+// Enqueue inserts a new job and returns it.
+func (s *Server) Enqueue(ctx context.Context, req *jobqv1.EnqueueRequest) (*jobqv1.EnqueueResponse, error) {
+	params, err := parseEnqueue(req)
+	if err != nil {
+		return nil, err
+	}
+
+	job, err := s.jobs.Enqueue(ctx, params)
+	if err != nil {
+		return nil, rpcError(ctx, "enqueue", err)
+	}
+
+	pb, err := toProtoJob(job)
+	if err != nil {
+		return nil, rpcError(ctx, "encode job", err)
+	}
+	return &jobqv1.EnqueueResponse{Job: pb}, nil
+}
+
+// Dequeue claims the next ready job, if any. A nil job in the response
+// means nothing was ready.
+func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobqv1.DequeueResponse, error) {
+	params, err := parseDequeue(req)
+	if err != nil {
+		return nil, err
+	}
+
+	job, err := s.jobs.Dequeue(ctx, params.Queues, params.Lease(s.defaultLease))
+	if errors.Is(err, repository.ErrNoJob) {
+		return &jobqv1.DequeueResponse{}, nil
+	}
+	if err != nil {
+		return nil, rpcError(ctx, "dequeue", err)
+	}
+
+	pb, err := toProtoJob(job)
+	if err != nil {
+		return nil, rpcError(ctx, "encode job", err)
+	}
+	return &jobqv1.DequeueResponse{Job: pb}, nil
+}
+
+func rpcError(ctx context.Context, op string, err error) error {
+	if ctx.Err() != nil {
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	if errors.Is(err, context.Canceled) {
+		return status.FromContextError(context.Canceled).Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return status.FromContextError(context.DeadlineExceeded).Err()
+	}
+	slog.ErrorContext(ctx, "job request failed", "operation", op, "err", err)
+	return status.Error(codes.Internal, op+" failed")
+}
+
+func toProtoJob(j dto.Job) (*jobqv1.Job, error) {
+	payload := &structpb.Struct{}
+	if err := payload.UnmarshalJSON(j.Payload); err != nil {
+		return nil, fmt.Errorf("decode payload: %w", err)
+	}
+
+	return &jobqv1.Job{
+		Id:        j.ID,
+		Queue:     j.Queue,
+		Type:      j.Type,
+		Payload:   payload,
+		State:     toProtoState(j.State),
+		RunAt:     timestamppb.New(j.RunAt),
+		CreatedAt: timestamppb.New(j.CreatedAt),
+		UpdatedAt: timestamppb.New(j.UpdatedAt),
+	}, nil
+}
+
+func toProtoState(state string) jobqv1.JobState {
+	switch state {
+	case "queued":
+		return jobqv1.JobState_JOB_STATE_QUEUED
+	case "running":
+		return jobqv1.JobState_JOB_STATE_RUNNING
+	case "succeeded":
+		return jobqv1.JobState_JOB_STATE_SUCCEEDED
+	default:
+		return jobqv1.JobState_JOB_STATE_UNSPECIFIED
+	}
+}

@@ -1,0 +1,153 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+var envKeys = []string{
+	"APP_ENV",
+	"JOBQD_GRPC_ADDR",
+	"DATABASE_URL",
+	"JOBQD_DEFAULT_LEASE",
+	"JOBQD_SHUTDOWN_TIMEOUT",
+}
+
+// clearEnv unsets every config variable for the duration of the test.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range envKeys {
+		// Register restoration, then unset: godotenv treats "" as explicit.
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset %s: %v", key, err)
+		}
+	}
+}
+
+func useEnvFile(t *testing.T, contents string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(contents), 0o600); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	t.Chdir(dir)
+}
+
+func TestLoadDefaults(t *testing.T) {
+	clearEnv(t)
+	t.Chdir(t.TempDir())
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Env != "production" {
+		t.Errorf("Env = %q, want production", cfg.Env)
+	}
+	if cfg.GRPCAddr != ":9090" {
+		t.Errorf("GRPCAddr = %q, want :9090", cfg.GRPCAddr)
+	}
+	if cfg.DatabaseURL != "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" {
+		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
+	}
+	if cfg.DefaultLease != 60*time.Second {
+		t.Errorf("DefaultLease = %v, want 60s", cfg.DefaultLease)
+	}
+	if cfg.ShutdownTimeout != 10*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 10s", cfg.ShutdownTimeout)
+	}
+}
+
+func TestLoadReadsDotEnvInDevelopment(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("APP_ENV", "development")
+	useEnvFile(t, `
+JOBQD_GRPC_ADDR=:9191
+DATABASE_URL=postgres://localhost/jobqd_test
+JOBQD_DEFAULT_LEASE=45s
+JOBQD_SHUTDOWN_TIMEOUT=5
+`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Env != "development" {
+		t.Errorf("Env = %q, want development", cfg.Env)
+	}
+	if cfg.GRPCAddr != ":9191" {
+		t.Errorf("GRPCAddr = %q, want :9191", cfg.GRPCAddr)
+	}
+	if cfg.DatabaseURL != "postgres://localhost/jobqd_test" {
+		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
+	}
+	if cfg.DefaultLease != 45*time.Second {
+		t.Errorf("DefaultLease = %v, want 45s", cfg.DefaultLease)
+	}
+	if cfg.ShutdownTimeout != 5*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 5s", cfg.ShutdownTimeout)
+	}
+}
+
+func TestLoadIgnoresDotEnvOutsideDevelopment(t *testing.T) {
+	for _, appEnv := range []string{"", "production", "staging"} {
+		t.Run("APP_ENV="+appEnv, func(t *testing.T) {
+			clearEnv(t)
+			if appEnv != "" {
+				t.Setenv("APP_ENV", appEnv)
+			}
+			useEnvFile(t, "JOBQD_GRPC_ADDR=:9191\n")
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.GRPCAddr != ":9090" {
+				t.Errorf("GRPCAddr = %q, .env must not be loaded outside development", cfg.GRPCAddr)
+			}
+		})
+	}
+}
+
+func TestEnvironmentOverridesDotEnv(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("APP_ENV", "development")
+	useEnvFile(t, "JOBQD_GRPC_ADDR=:9191\nJOBQD_DEFAULT_LEASE=45s\n")
+	t.Setenv("JOBQD_GRPC_ADDR", ":7070")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.GRPCAddr != ":7070" {
+		t.Errorf("GRPCAddr = %q, want env value :7070", cfg.GRPCAddr)
+	}
+	if cfg.DefaultLease != 45*time.Second {
+		t.Errorf("DefaultLease = %v, want .env value 45s", cfg.DefaultLease)
+	}
+}
+
+func TestLoadRejectsInvalidDuration(t *testing.T) {
+	clearEnv(t)
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct{ key, value string }{
+		{"JOBQD_DEFAULT_LEASE", "soon"},
+		{"JOBQD_DEFAULT_LEASE", "500ms"},
+		{"JOBQD_DEFAULT_LEASE", "18446744075"},
+		{"JOBQD_SHUTDOWN_TIMEOUT", "0"},
+		{"JOBQD_SHUTDOWN_TIMEOUT", "-5s"},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			if _, err := Load(); err == nil {
+				t.Fatal("expected invalid duration to fail")
+			}
+		})
+	}
+}

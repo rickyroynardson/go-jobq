@@ -1,0 +1,9 @@
+# Dequeue: reclaim expired jobs in the same query
+
+**Decision:** Keep lease recovery in [`Dequeue`](../internal/repository/job.go). A worker can claim either a queued job whose `run_at` has arrived or a running job whose lease has expired.
+
+**Why:** The next worker can reclaim an abandoned job without waiting for a periodic sweep. We also avoid running and coordinating a background task across server replicas.
+
+**When to revisit:** Combining both groups with `OR` can require extra sorting. If benchmarks and `EXPLAIN ANALYZE` show this slows down dequeue, consider a lease reaper that requeues expired jobs in batches.
+
+See [Dequeue SQL notes](dequeue-sql.md) for how the query works.
