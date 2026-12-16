@@ -13,6 +13,7 @@ import (
 )
 
 var ErrNoJob = errors.New("repository: no job ready")
+var ErrClaimLost = errors.New("repository: claim is no longer active")
 
 type JobRepository struct {
 	pool *pgxpool.Pool
@@ -24,10 +25,8 @@ func NewJobRepository(pool *pgxpool.Pool) *JobRepository {
 
 const jobColumns = `jobs.id::text, jobs.queue, jobs.type, jobs.payload, jobs.state, jobs.run_at, jobs.created_at, jobs.updated_at`
 
-func scanJob(row pgx.Row) (dto.Job, error) {
-	var j dto.Job
-	err := row.Scan(&j.ID, &j.Queue, &j.Type, &j.Payload, &j.State, &j.RunAt, &j.CreatedAt, &j.UpdatedAt)
-	return j, err
+func jobFields(j *dto.Job) []any {
+	return []any{&j.ID, &j.Queue, &j.Type, &j.Payload, &j.State, &j.RunAt, &j.CreatedAt, &j.UpdatedAt}
 }
 
 // Enqueue inserts a job and returns the stored row.
@@ -38,7 +37,8 @@ func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.J
 		RETURNING ` + jobColumns
 
 	p = p.WithDefaults()
-	j, err := scanJob(r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt))
+	var j dto.Job
+	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt).Scan(jobFields(&j)...)
 	if err != nil {
 		return dto.Job{}, fmt.Errorf("repository: enqueue: %w", err)
 	}
@@ -49,7 +49,7 @@ func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.J
 // sets a lease expiring after lease. Queues limits the claim to the given
 // queues; an empty slice matches any queue. It returns ErrNoJob when
 // nothing is ready.
-func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Job, error) {
+func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Claim, error) {
 	if queues == nil {
 		queues = []string{}
 	}
@@ -69,18 +69,40 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 		)
 		UPDATE jobs
 		SET state = 'running',
+			claim_token = gen_random_uuid(),
 			lease_expires_at = now() + make_interval(secs => $2::double precision),
 			updated_at = now()
 		FROM candidate
 		WHERE jobs.id = candidate.id
-		RETURNING ` + jobColumns
+		RETURNING ` + jobColumns + `, jobs.claim_token::text, jobs.lease_expires_at`
 
-	j, err := scanJob(r.pool.QueryRow(ctx, q, queues, lease.Seconds()))
+	var claim dto.Claim
+	fields := append(jobFields(&claim.Job), &claim.Token, &claim.LeaseExpiresAt)
+	err := r.pool.QueryRow(ctx, q, queues, lease.Seconds()).Scan(fields...)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return dto.Job{}, ErrNoJob
+		return dto.Claim{}, ErrNoJob
 	}
 	if err != nil {
-		return dto.Job{}, fmt.Errorf("repository: dequeue: %w", err)
+		return dto.Claim{}, fmt.Errorf("repository: dequeue: %w", err)
 	}
-	return j, nil
+	return claim, nil
+}
+
+// Ack checks ownership and completes the job in the same statement.
+func (r *JobRepository) Ack(ctx context.Context, p dto.AckParams) error {
+	const q = `
+		UPDATE jobs
+		SET state = 'succeeded', claim_token = NULL, lease_expires_at = NULL,
+			updated_at = now()
+		WHERE id = $1 AND claim_token = $2
+			AND state = 'running' AND lease_expires_at > clock_timestamp()`
+
+	tag, err := r.pool.Exec(ctx, q, p.JobID, p.ClaimToken)
+	if err != nil {
+		return fmt.Errorf("repository: ack: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrClaimLost
+	}
+	return nil
 }

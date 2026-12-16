@@ -15,6 +15,12 @@ type Job struct {
 	UpdatedAt time.Time
 }
 
+type Claim struct {
+	Job            Job
+	Token          string
+	LeaseExpiresAt time.Time
+}
+
 type EnqueueParams struct {
 	Queue   string `json:"queue" validate:"omitempty,jobname"`
 	Type    string `json:"type" validate:"required,jobname"`
@@ -25,6 +31,11 @@ type EnqueueParams struct {
 type DequeueParams struct {
 	Queues       []string `json:"queues" validate:"dive,jobname"`
 	LeaseSeconds int32    `json:"lease_seconds" validate:"gte=0"`
+}
+
+type AckParams struct {
+	JobID      string `json:"job_id" validate:"required,uuid_rfc4122"`
+	ClaimToken string `json:"claim_token" validate:"required,uuid_rfc4122"`
 }
 
 func (p DequeueParams) Lease(defaultLease time.Duration) time.Duration {

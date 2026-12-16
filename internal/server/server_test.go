@@ -27,9 +27,28 @@ func (f *fakeJobs) Enqueue(context.Context, dto.EnqueueParams) (dto.Job, error) 
 	return dto.Job{}, f.err
 }
 
-func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (dto.Job, error) {
+func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (dto.Claim, error) {
 	f.lease = lease
-	return dto.Job{}, f.err
+	return dto.Claim{}, f.err
+}
+
+func (f *fakeJobs) Ack(context.Context, dto.AckParams) error {
+	return f.err
+}
+
+func TestAckRejectsInvalidRequests(t *testing.T) {
+	const id = "9ec1730d-b011-44ae-a2db-bd20f6ec1ec8"
+	s := New(nil, time.Minute)
+	for field, req := range map[string]*jobqv1.AckRequest{
+		"request":     nil,
+		"job_id":      {JobId: "invalid", ClaimToken: id},
+		"claim_token": {JobId: id, ClaimToken: "invalid"},
+	} {
+		_, err := s.Ack(t.Context(), req)
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), field) {
+			t.Errorf("%s: expected field-specific InvalidArgument, got %v", field, err)
+		}
+	}
 }
 
 func TestEnqueueRejectsInvalidRequests(t *testing.T) {
@@ -67,7 +86,7 @@ func TestDequeueEmpty(t *testing.T) {
 	s := New(jobs, 45*time.Second)
 	for seconds, want := range map[int32]time.Duration{0: 45 * time.Second, 3: 3 * time.Second} {
 		resp, err := s.Dequeue(t.Context(), &jobqv1.DequeueRequest{LeaseSeconds: seconds})
-		if err != nil || resp == nil || resp.Job != nil {
+		if err != nil || resp == nil || resp.Job != nil || resp.ClaimToken != "" || resp.LeaseExpiresAt != nil {
 			t.Fatalf("expected empty response, got %v, %v", resp, err)
 		}
 		if jobs.lease != want {

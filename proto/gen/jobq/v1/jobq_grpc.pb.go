@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	JobQueueService_Enqueue_FullMethodName = "/jobq.v1.JobQueueService/Enqueue"
 	JobQueueService_Dequeue_FullMethodName = "/jobq.v1.JobQueueService/Dequeue"
+	JobQueueService_Ack_FullMethodName     = "/jobq.v1.JobQueueService/Ack"
 )
 
 // JobQueueServiceClient is the client API for JobQueueService service.
@@ -29,6 +30,7 @@ const (
 type JobQueueServiceClient interface {
 	Enqueue(ctx context.Context, in *EnqueueRequest, opts ...grpc.CallOption) (*EnqueueResponse, error)
 	Dequeue(ctx context.Context, in *DequeueRequest, opts ...grpc.CallOption) (*DequeueResponse, error)
+	Ack(ctx context.Context, in *AckRequest, opts ...grpc.CallOption) (*AckResponse, error)
 }
 
 type jobQueueServiceClient struct {
@@ -59,12 +61,23 @@ func (c *jobQueueServiceClient) Dequeue(ctx context.Context, in *DequeueRequest,
 	return out, nil
 }
 
+func (c *jobQueueServiceClient) Ack(ctx context.Context, in *AckRequest, opts ...grpc.CallOption) (*AckResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AckResponse)
+	err := c.cc.Invoke(ctx, JobQueueService_Ack_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // JobQueueServiceServer is the server API for JobQueueService service.
 // All implementations must embed UnimplementedJobQueueServiceServer
 // for forward compatibility.
 type JobQueueServiceServer interface {
 	Enqueue(context.Context, *EnqueueRequest) (*EnqueueResponse, error)
 	Dequeue(context.Context, *DequeueRequest) (*DequeueResponse, error)
+	Ack(context.Context, *AckRequest) (*AckResponse, error)
 	mustEmbedUnimplementedJobQueueServiceServer()
 }
 
@@ -80,6 +93,9 @@ func (UnimplementedJobQueueServiceServer) Enqueue(context.Context, *EnqueueReque
 }
 func (UnimplementedJobQueueServiceServer) Dequeue(context.Context, *DequeueRequest) (*DequeueResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Dequeue not implemented")
+}
+func (UnimplementedJobQueueServiceServer) Ack(context.Context, *AckRequest) (*AckResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Ack not implemented")
 }
 func (UnimplementedJobQueueServiceServer) mustEmbedUnimplementedJobQueueServiceServer() {}
 func (UnimplementedJobQueueServiceServer) testEmbeddedByValue()                         {}
@@ -138,6 +154,24 @@ func _JobQueueService_Dequeue_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _JobQueueService_Ack_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AckRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(JobQueueServiceServer).Ack(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: JobQueueService_Ack_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(JobQueueServiceServer).Ack(ctx, req.(*AckRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // JobQueueService_ServiceDesc is the grpc.ServiceDesc for JobQueueService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -152,6 +186,10 @@ var JobQueueService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Dequeue",
 			Handler:    _JobQueueService_Dequeue_Handler,
+		},
+		{
+			MethodName: "Ack",
+			Handler:    _JobQueueService_Ack_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

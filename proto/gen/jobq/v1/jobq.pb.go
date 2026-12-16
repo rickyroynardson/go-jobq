@@ -348,9 +348,12 @@ func (x *DequeueRequest) GetLeaseSeconds() int32 {
 type DequeueResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Unset when no job is currently ready.
-	Job           *Job `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Job *Job `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	// Unique to this delivery. Reclaiming a job replaces its token.
+	ClaimToken     string                 `protobuf:"bytes,2,opt,name=claim_token,json=claimToken,proto3" json:"claim_token,omitempty"`
+	LeaseExpiresAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=lease_expires_at,json=leaseExpiresAt,proto3" json:"lease_expires_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *DequeueResponse) Reset() {
@@ -390,6 +393,108 @@ func (x *DequeueResponse) GetJob() *Job {
 	return nil
 }
 
+func (x *DequeueResponse) GetClaimToken() string {
+	if x != nil {
+		return x.ClaimToken
+	}
+	return ""
+}
+
+func (x *DequeueResponse) GetLeaseExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LeaseExpiresAt
+	}
+	return nil
+}
+
+type AckRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	ClaimToken    string                 `protobuf:"bytes,2,opt,name=claim_token,json=claimToken,proto3" json:"claim_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AckRequest) Reset() {
+	*x = AckRequest{}
+	mi := &file_jobq_v1_jobq_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AckRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AckRequest) ProtoMessage() {}
+
+func (x *AckRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_jobq_v1_jobq_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AckRequest.ProtoReflect.Descriptor instead.
+func (*AckRequest) Descriptor() ([]byte, []int) {
+	return file_jobq_v1_jobq_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AckRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *AckRequest) GetClaimToken() string {
+	if x != nil {
+		return x.ClaimToken
+	}
+	return ""
+}
+
+type AckResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AckResponse) Reset() {
+	*x = AckResponse{}
+	mi := &file_jobq_v1_jobq_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AckResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AckResponse) ProtoMessage() {}
+
+func (x *AckResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_jobq_v1_jobq_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AckResponse.ProtoReflect.Descriptor instead.
+func (*AckResponse) Descriptor() ([]byte, []int) {
+	return file_jobq_v1_jobq_proto_rawDescGZIP(), []int{6}
+}
+
 var File_jobq_v1_jobq_proto protoreflect.FileDescriptor
 
 const file_jobq_v1_jobq_proto_rawDesc = "" +
@@ -415,17 +520,27 @@ const file_jobq_v1_jobq_proto_rawDesc = "" +
 	"\x03job\x18\x01 \x01(\v2\f.jobq.v1.JobR\x03job\"M\n" +
 	"\x0eDequeueRequest\x12\x16\n" +
 	"\x06queues\x18\x01 \x03(\tR\x06queues\x12#\n" +
-	"\rlease_seconds\x18\x02 \x01(\x05R\fleaseSeconds\"1\n" +
+	"\rlease_seconds\x18\x02 \x01(\x05R\fleaseSeconds\"\x98\x01\n" +
 	"\x0fDequeueResponse\x12\x1e\n" +
-	"\x03job\x18\x01 \x01(\v2\f.jobq.v1.JobR\x03job*k\n" +
+	"\x03job\x18\x01 \x01(\v2\f.jobq.v1.JobR\x03job\x12\x1f\n" +
+	"\vclaim_token\x18\x02 \x01(\tR\n" +
+	"claimToken\x12D\n" +
+	"\x10lease_expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x0eleaseExpiresAt\"D\n" +
+	"\n" +
+	"AckRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1f\n" +
+	"\vclaim_token\x18\x02 \x01(\tR\n" +
+	"claimToken\"\r\n" +
+	"\vAckResponse*k\n" +
 	"\bJobState\x12\x19\n" +
 	"\x15JOB_STATE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10JOB_STATE_QUEUED\x10\x01\x12\x15\n" +
 	"\x11JOB_STATE_RUNNING\x10\x02\x12\x17\n" +
-	"\x13JOB_STATE_SUCCEEDED\x10\x032\x8d\x01\n" +
+	"\x13JOB_STATE_SUCCEEDED\x10\x032\xbf\x01\n" +
 	"\x0fJobQueueService\x12<\n" +
 	"\aEnqueue\x12\x17.jobq.v1.EnqueueRequest\x1a\x18.jobq.v1.EnqueueResponse\x12<\n" +
-	"\aDequeue\x12\x17.jobq.v1.DequeueRequest\x1a\x18.jobq.v1.DequeueResponseB\x92\x01\n" +
+	"\aDequeue\x12\x17.jobq.v1.DequeueRequest\x1a\x18.jobq.v1.DequeueResponse\x120\n" +
+	"\x03Ack\x12\x13.jobq.v1.AckRequest\x1a\x14.jobq.v1.AckResponseB\x92\x01\n" +
 	"\vcom.jobq.v1B\tJobqProtoP\x01Z;github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1;jobqv1\xa2\x02\x03JXX\xaa\x02\aJobq.V1\xca\x02\aJobq\\V1\xe2\x02\x13Jobq\\V1\\GPBMetadata\xea\x02\bJobq::V1b\x06proto3"
 
 var (
@@ -441,7 +556,7 @@ func file_jobq_v1_jobq_proto_rawDescGZIP() []byte {
 }
 
 var file_jobq_v1_jobq_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_jobq_v1_jobq_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_jobq_v1_jobq_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_jobq_v1_jobq_proto_goTypes = []any{
 	(JobState)(0),                 // 0: jobq.v1.JobState
 	(*Job)(nil),                   // 1: jobq.v1.Job
@@ -449,28 +564,33 @@ var file_jobq_v1_jobq_proto_goTypes = []any{
 	(*EnqueueResponse)(nil),       // 3: jobq.v1.EnqueueResponse
 	(*DequeueRequest)(nil),        // 4: jobq.v1.DequeueRequest
 	(*DequeueResponse)(nil),       // 5: jobq.v1.DequeueResponse
-	(*structpb.Struct)(nil),       // 6: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*AckRequest)(nil),            // 6: jobq.v1.AckRequest
+	(*AckResponse)(nil),           // 7: jobq.v1.AckResponse
+	(*structpb.Struct)(nil),       // 8: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_jobq_v1_jobq_proto_depIdxs = []int32{
-	6,  // 0: jobq.v1.Job.payload:type_name -> google.protobuf.Struct
+	8,  // 0: jobq.v1.Job.payload:type_name -> google.protobuf.Struct
 	0,  // 1: jobq.v1.Job.state:type_name -> jobq.v1.JobState
-	7,  // 2: jobq.v1.Job.run_at:type_name -> google.protobuf.Timestamp
-	7,  // 3: jobq.v1.Job.created_at:type_name -> google.protobuf.Timestamp
-	7,  // 4: jobq.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
-	6,  // 5: jobq.v1.EnqueueRequest.payload:type_name -> google.protobuf.Struct
-	7,  // 6: jobq.v1.EnqueueRequest.run_at:type_name -> google.protobuf.Timestamp
+	9,  // 2: jobq.v1.Job.run_at:type_name -> google.protobuf.Timestamp
+	9,  // 3: jobq.v1.Job.created_at:type_name -> google.protobuf.Timestamp
+	9,  // 4: jobq.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
+	8,  // 5: jobq.v1.EnqueueRequest.payload:type_name -> google.protobuf.Struct
+	9,  // 6: jobq.v1.EnqueueRequest.run_at:type_name -> google.protobuf.Timestamp
 	1,  // 7: jobq.v1.EnqueueResponse.job:type_name -> jobq.v1.Job
 	1,  // 8: jobq.v1.DequeueResponse.job:type_name -> jobq.v1.Job
-	2,  // 9: jobq.v1.JobQueueService.Enqueue:input_type -> jobq.v1.EnqueueRequest
-	4,  // 10: jobq.v1.JobQueueService.Dequeue:input_type -> jobq.v1.DequeueRequest
-	3,  // 11: jobq.v1.JobQueueService.Enqueue:output_type -> jobq.v1.EnqueueResponse
-	5,  // 12: jobq.v1.JobQueueService.Dequeue:output_type -> jobq.v1.DequeueResponse
-	11, // [11:13] is the sub-list for method output_type
-	9,  // [9:11] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	9,  // 9: jobq.v1.DequeueResponse.lease_expires_at:type_name -> google.protobuf.Timestamp
+	2,  // 10: jobq.v1.JobQueueService.Enqueue:input_type -> jobq.v1.EnqueueRequest
+	4,  // 11: jobq.v1.JobQueueService.Dequeue:input_type -> jobq.v1.DequeueRequest
+	6,  // 12: jobq.v1.JobQueueService.Ack:input_type -> jobq.v1.AckRequest
+	3,  // 13: jobq.v1.JobQueueService.Enqueue:output_type -> jobq.v1.EnqueueResponse
+	5,  // 14: jobq.v1.JobQueueService.Dequeue:output_type -> jobq.v1.DequeueResponse
+	7,  // 15: jobq.v1.JobQueueService.Ack:output_type -> jobq.v1.AckResponse
+	13, // [13:16] is the sub-list for method output_type
+	10, // [10:13] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_jobq_v1_jobq_proto_init() }
@@ -484,7 +604,7 @@ func file_jobq_v1_jobq_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_jobq_v1_jobq_proto_rawDesc), len(file_jobq_v1_jobq_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

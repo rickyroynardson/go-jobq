@@ -39,6 +39,8 @@ func validateParams(params any) error {
 	switch field.Tag() {
 	case "required":
 		return ValidationError(field.Field() + " is required")
+	case "uuid_rfc4122":
+		return ValidationError(field.Field() + " must be a UUID")
 	case "jobname":
 		return ValidationError(field.Field() + " must be nonblank and contain no NUL characters")
 	case "gte":
@@ -50,3 +52,4 @@ func validateParams(params any) error {
 
 func (p EnqueueParams) Validate() error { return validateParams(p) }
 func (p DequeueParams) Validate() error { return validateParams(p) }
+func (p AckParams) Validate() error     { return validateParams(p) }

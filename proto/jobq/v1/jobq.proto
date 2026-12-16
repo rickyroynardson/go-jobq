@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 service JobQueueService {
   rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
   rpc Dequeue(DequeueRequest) returns (DequeueResponse);
+  rpc Ack(AckRequest) returns (AckResponse);
 }
 
 // JobState mirrors the job_state enum in postgres schema.
@@ -53,4 +54,14 @@ message DequeueRequest {
 message DequeueResponse {
   // Unset when no job is currently ready.
   Job job = 1;
+  // Unique to this delivery. Reclaiming a job replaces its token.
+  string claim_token = 2;
+  google.protobuf.Timestamp lease_expires_at = 3;
 }
+
+message AckRequest {
+  string job_id = 1;
+  string claim_token = 2;
+}
+
+message AckResponse {}

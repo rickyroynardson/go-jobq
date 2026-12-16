@@ -20,7 +20,8 @@ import (
 // JobRepository defines the job operations used by the gRPC handlers.
 type JobRepository interface {
 	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error)
-	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Job, error)
+	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Claim, error)
+	Ack(ctx context.Context, p dto.AckParams) error
 }
 
 type Server struct {
@@ -61,7 +62,7 @@ func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobq
 		return nil, err
 	}
 
-	job, err := s.jobs.Dequeue(ctx, params.Queues, params.Lease(s.defaultLease))
+	claim, err := s.jobs.Dequeue(ctx, params.Queues, params.Lease(s.defaultLease))
 	if errors.Is(err, repository.ErrNoJob) {
 		return &jobqv1.DequeueResponse{}, nil
 	}
@@ -69,11 +70,30 @@ func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobq
 		return nil, rpcError(ctx, "dequeue", err)
 	}
 
-	pb, err := toProtoJob(job)
+	pb, err := toProtoJob(claim.Job)
 	if err != nil {
 		return nil, rpcError(ctx, "encode job", err)
 	}
-	return &jobqv1.DequeueResponse{Job: pb}, nil
+	return &jobqv1.DequeueResponse{
+		Job:            pb,
+		ClaimToken:     claim.Token,
+		LeaseExpiresAt: timestamppb.New(claim.LeaseExpiresAt),
+	}, nil
+}
+
+func (s *Server) Ack(ctx context.Context, req *jobqv1.AckRequest) (*jobqv1.AckResponse, error) {
+	params, err := parseAck(req)
+	if err != nil {
+		return nil, err
+	}
+	err = s.jobs.Ack(ctx, params)
+	if errors.Is(err, repository.ErrClaimLost) {
+		return nil, status.Error(codes.FailedPrecondition, "claim is no longer active")
+	}
+	if err != nil {
+		return nil, rpcError(ctx, "ack", err)
+	}
+	return &jobqv1.AckResponse{}, nil
 }
 
 func rpcError(ctx context.Context, op string, err error) error {

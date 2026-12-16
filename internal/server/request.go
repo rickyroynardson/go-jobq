@@ -54,3 +54,14 @@ func parseDequeue(req *jobqv1.DequeueRequest) (dto.DequeueParams, error) {
 	}
 	return params, nil
 }
+
+func parseAck(req *jobqv1.AckRequest) (dto.AckParams, error) {
+	if req == nil {
+		return dto.AckParams{}, status.Error(codes.InvalidArgument, "request is required")
+	}
+	params := dto.AckParams{JobID: req.JobId, ClaimToken: req.ClaimToken}
+	if err := params.Validate(); err != nil {
+		return dto.AckParams{}, validationError(err)
+	}
+	return params, nil
+}
