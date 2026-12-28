@@ -23,7 +23,7 @@ func parseEnqueue(req *jobqv1.EnqueueRequest) (dto.EnqueueParams, error) {
 		return dto.EnqueueParams{}, status.Error(codes.InvalidArgument, "request is required")
 	}
 
-	params := dto.EnqueueParams{Queue: req.Queue, Type: req.Type}
+	params := dto.EnqueueParams{Queue: req.Queue, Type: req.Type, MaxAttempts: req.MaxAttempts}
 	if req.RunAt != nil {
 		if err := req.RunAt.CheckValid(); err != nil {
 			return dto.EnqueueParams{}, status.Errorf(codes.InvalidArgument, "run_at: %v", err)
@@ -62,6 +62,20 @@ func parseAck(req *jobqv1.AckRequest) (dto.AckParams, error) {
 	params := dto.AckParams{JobID: req.JobId, ClaimToken: req.ClaimToken}
 	if err := params.Validate(); err != nil {
 		return dto.AckParams{}, validationError(err)
+	}
+	return params, nil
+}
+
+func parseNack(req *jobqv1.NackRequest) (dto.NackParams, error) {
+	if req == nil {
+		return dto.NackParams{}, status.Error(codes.InvalidArgument, "request is required")
+	}
+	params := dto.NackParams{
+		AckParams:    dto.AckParams{JobID: req.JobId, ClaimToken: req.ClaimToken},
+		ErrorMessage: req.ErrorMessage,
+	}
+	if err := params.Validate(); err != nil {
+		return dto.NackParams{}, validationError(err)
 	}
 	return params, nil
 }

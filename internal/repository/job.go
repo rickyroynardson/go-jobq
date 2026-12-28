@@ -23,22 +23,25 @@ func NewJobRepository(pool *pgxpool.Pool) *JobRepository {
 	return &JobRepository{pool: pool}
 }
 
-const jobColumns = `jobs.id::text, jobs.queue, jobs.type, jobs.payload, jobs.state, jobs.run_at, jobs.created_at, jobs.updated_at`
+const jobColumns = `jobs.id::text, jobs.queue, jobs.type, jobs.payload, jobs.state,
+	jobs.run_at, jobs.created_at, jobs.updated_at, jobs.attempts, jobs.max_attempts,
+	COALESCE(jobs.last_error, '')`
 
 func jobFields(j *dto.Job) []any {
-	return []any{&j.ID, &j.Queue, &j.Type, &j.Payload, &j.State, &j.RunAt, &j.CreatedAt, &j.UpdatedAt}
+	return []any{&j.ID, &j.Queue, &j.Type, &j.Payload, &j.State,
+		&j.RunAt, &j.CreatedAt, &j.UpdatedAt, &j.Attempts, &j.MaxAttempts, &j.LastError}
 }
 
 // Enqueue inserts a job and returns the stored row.
 func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error) {
 	const q = `
-		INSERT INTO jobs (queue, type, payload, run_at)
-		VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()))
+		INSERT INTO jobs (queue, type, payload, run_at, max_attempts)
+		VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()), $5)
 		RETURNING ` + jobColumns
 
 	p = p.WithDefaults()
 	var j dto.Job
-	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt).Scan(jobFields(&j)...)
+	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt, p.MaxAttempts).Scan(jobFields(&j)...)
 	if err != nil {
 		return dto.Job{}, fmt.Errorf("repository: enqueue: %w", err)
 	}
@@ -54,14 +57,30 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 		queues = []string{}
 	}
 
+	// Final attempts can expire without a Nack. Clean up a bounded batch
+	// even when the candidate query returns no job.
 	const q = `
-		WITH candidate AS (
+		WITH exhausted AS (
+			SELECT id FROM jobs
+			WHERE state = 'running' AND lease_expires_at <= now()
+				AND attempts = max_attempts
+				AND (cardinality($1::text[]) = 0 OR queue = ANY($1::text[]))
+			ORDER BY lease_expires_at, id
+			FOR UPDATE SKIP LOCKED
+			LIMIT 100
+		), cleanup AS (
+			UPDATE jobs
+			SET state = 'failed', claim_token = NULL, lease_expires_at = NULL,
+				updated_at = now()
+			FROM exhausted WHERE jobs.id = exhausted.id
+		), candidate AS (
 			SELECT id
 			FROM jobs
 			WHERE (
 					(state = 'queued' AND run_at <= now())
 					OR (state = 'running' AND lease_expires_at <= now())
 				)
+				AND attempts < max_attempts
 				AND (cardinality($1::text[]) = 0 OR queue = ANY($1::text[]))
 			ORDER BY run_at, created_at, id
 			FOR UPDATE SKIP LOCKED
@@ -69,6 +88,7 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 		)
 		UPDATE jobs
 		SET state = 'running',
+			attempts = attempts + 1,
 			claim_token = gen_random_uuid(),
 			lease_expires_at = now() + make_interval(secs => $2::double precision),
 			updated_at = now()
@@ -105,4 +125,33 @@ func (r *JobRepository) Ack(ctx context.Context, p dto.AckParams) error {
 		return ErrClaimLost
 	}
 	return nil
+}
+
+// PostgreSQL indexes this schedule by the stored attempt count, starting at 1.
+// Later attempts reuse the final delay, keeping Nack a single atomic update.
+var retrySeconds = []int32{5, 10, 20, 40, 80, 160, 300}
+
+func (r *JobRepository) Nack(ctx context.Context, p dto.NackParams) (dto.NackResult, error) {
+	const q = `
+		UPDATE jobs
+		SET state = CASE WHEN attempts < max_attempts THEN 'queued'::job_state ELSE 'failed'::job_state END,
+			run_at = CASE WHEN attempts < max_attempts THEN
+				now() + make_interval(secs => ($4::int[])[LEAST(GREATEST(attempts, 1), cardinality($4::int[]))])
+				ELSE run_at END,
+			last_error = NULLIF($3, ''), claim_token = NULL, lease_expires_at = NULL,
+			updated_at = now()
+		WHERE id = $1 AND claim_token = $2
+			AND state = 'running' AND lease_expires_at > clock_timestamp()
+		RETURNING state, CASE WHEN state = 'queued' THEN run_at END`
+
+	var result dto.NackResult
+	err := r.pool.QueryRow(ctx, q, p.JobID, p.ClaimToken, p.ErrorMessage, retrySeconds).
+		Scan(&result.State, &result.NextRunAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dto.NackResult{}, ErrClaimLost
+	}
+	if err != nil {
+		return dto.NackResult{}, fmt.Errorf("repository: nack: %w", err)
+	}
+	return result, nil
 }

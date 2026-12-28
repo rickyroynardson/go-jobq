@@ -22,6 +22,7 @@ type JobRepository interface {
 	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error)
 	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Claim, error)
 	Ack(ctx context.Context, p dto.AckParams) error
+	Nack(ctx context.Context, p dto.NackParams) (dto.NackResult, error)
 }
 
 type Server struct {
@@ -87,16 +88,32 @@ func (s *Server) Ack(ctx context.Context, req *jobqv1.AckRequest) (*jobqv1.AckRe
 		return nil, err
 	}
 	err = s.jobs.Ack(ctx, params)
-	if errors.Is(err, repository.ErrClaimLost) {
-		return nil, status.Error(codes.FailedPrecondition, "claim is no longer active")
-	}
 	if err != nil {
 		return nil, rpcError(ctx, "ack", err)
 	}
 	return &jobqv1.AckResponse{}, nil
 }
 
+func (s *Server) Nack(ctx context.Context, req *jobqv1.NackRequest) (*jobqv1.NackResponse, error) {
+	params, err := parseNack(req)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.jobs.Nack(ctx, params)
+	if err != nil {
+		return nil, rpcError(ctx, "nack", err)
+	}
+	resp := &jobqv1.NackResponse{State: toProtoState(result.State)}
+	if result.NextRunAt != nil {
+		resp.NextRunAt = timestamppb.New(*result.NextRunAt)
+	}
+	return resp, nil
+}
+
 func rpcError(ctx context.Context, op string, err error) error {
+	if errors.Is(err, repository.ErrClaimLost) {
+		return status.Error(codes.FailedPrecondition, "claim is no longer active")
+	}
 	if ctx.Err() != nil {
 		return status.FromContextError(ctx.Err()).Err()
 	}
@@ -117,14 +134,17 @@ func toProtoJob(j dto.Job) (*jobqv1.Job, error) {
 	}
 
 	return &jobqv1.Job{
-		Id:        j.ID,
-		Queue:     j.Queue,
-		Type:      j.Type,
-		Payload:   payload,
-		State:     toProtoState(j.State),
-		RunAt:     timestamppb.New(j.RunAt),
-		CreatedAt: timestamppb.New(j.CreatedAt),
-		UpdatedAt: timestamppb.New(j.UpdatedAt),
+		Id:          j.ID,
+		Queue:       j.Queue,
+		Type:        j.Type,
+		Payload:     payload,
+		State:       toProtoState(j.State),
+		RunAt:       timestamppb.New(j.RunAt),
+		CreatedAt:   timestamppb.New(j.CreatedAt),
+		UpdatedAt:   timestamppb.New(j.UpdatedAt),
+		Attempts:    j.Attempts,
+		MaxAttempts: j.MaxAttempts,
+		LastError:   j.LastError,
 	}, nil
 }
 
@@ -136,6 +156,8 @@ func toProtoState(state string) jobqv1.JobState {
 		return jobqv1.JobState_JOB_STATE_RUNNING
 	case "succeeded":
 		return jobqv1.JobState_JOB_STATE_SUCCEEDED
+	case "failed":
+		return jobqv1.JobState_JOB_STATE_FAILED
 	default:
 		return jobqv1.JobState_JOB_STATE_UNSPECIFIED
 	}

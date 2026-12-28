@@ -36,6 +36,26 @@ func (f *fakeJobs) Ack(context.Context, dto.AckParams) error {
 	return f.err
 }
 
+func (f *fakeJobs) Nack(context.Context, dto.NackParams) (dto.NackResult, error) {
+	return dto.NackResult{}, f.err
+}
+
+func TestNackRejectsInvalidRequests(t *testing.T) {
+	const id = "9ec1730d-b011-44ae-a2db-bd20f6ec1ec8"
+	s := New(nil, time.Minute)
+	for field, req := range map[string]*jobqv1.NackRequest{
+		"request":       nil,
+		"job_id":        {JobId: "bad", ClaimToken: id},
+		"claim_token":   {JobId: id},
+		"error_message": {JobId: id, ClaimToken: id, ErrorMessage: "bad\x00message"},
+	} {
+		_, err := s.Nack(t.Context(), req)
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), field) {
+			t.Errorf("%s: expected field-specific InvalidArgument, got %v", field, err)
+		}
+	}
+}
+
 func TestAckRejectsInvalidRequests(t *testing.T) {
 	const id = "9ec1730d-b011-44ae-a2db-bd20f6ec1ec8"
 	s := New(nil, time.Minute)
@@ -54,11 +74,12 @@ func TestAckRejectsInvalidRequests(t *testing.T) {
 func TestEnqueueRejectsInvalidRequests(t *testing.T) {
 	s := New(nil, time.Minute) // Invalid requests must never reach the repository.
 	for field, req := range map[string]*jobqv1.EnqueueRequest{
-		"request": nil,
-		"type":    {Type: " \t"},
-		"queue":   {Type: "test", Queue: "bad\x00name"},
-		"run_at":  {Type: "test", RunAt: &timestamppb.Timestamp{Nanos: -1}},
-		"payload": {Type: "test", Payload: &structpb.Struct{Fields: map[string]*structpb.Value{"bad": {}}}},
+		"request":      nil,
+		"type":         {Type: " \t"},
+		"max_attempts": {Type: "test", MaxAttempts: -1},
+		"queue":        {Type: "test", Queue: "bad\x00name"},
+		"run_at":       {Type: "test", RunAt: &timestamppb.Timestamp{Nanos: -1}},
+		"payload":      {Type: "test", Payload: &structpb.Struct{Fields: map[string]*structpb.Value{"bad": {}}}},
 	} {
 		_, err := s.Enqueue(t.Context(), req)
 		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), field) {

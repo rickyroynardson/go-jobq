@@ -9,6 +9,7 @@ service JobQueueService {
   rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
   rpc Dequeue(DequeueRequest) returns (DequeueResponse);
   rpc Ack(AckRequest) returns (AckResponse);
+  rpc Nack(NackRequest) returns (NackResponse);
 }
 
 // JobState mirrors the job_state enum in postgres schema.
@@ -17,6 +18,7 @@ enum JobState {
   JOB_STATE_QUEUED = 1;
   JOB_STATE_RUNNING = 2;
   JOB_STATE_SUCCEEDED = 3;
+  JOB_STATE_FAILED = 4;
 }
 
 message Job {
@@ -28,6 +30,9 @@ message Job {
   google.protobuf.Timestamp run_at = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  int32 attempts = 9;
+  int32 max_attempts = 10;
+  string last_error = 11;
 }
 
 message EnqueueRequest {
@@ -37,6 +42,8 @@ message EnqueueRequest {
   // Optional earliest run time. Defaults to now when unset
   // set in the future to schedule a delayed job.
   google.protobuf.Timestamp run_at = 4;
+  // Includes the initial attempt. Zero uses the server default; negative values are invalid.
+  int32 max_attempts = 5;
 }
 
 message EnqueueResponse {
@@ -65,3 +72,17 @@ message AckRequest {
 }
 
 message AckResponse {}
+
+message NackRequest {
+  string job_id = 1;
+  // Token returned by Dequeue for this attempt.
+  string claim_token = 2;
+  string error_message = 3;
+}
+
+message NackResponse {
+  // QUEUED for a scheduled retry, or FAILED when the attempt budget is exhausted.
+  JobState state = 1;
+  // Earliest retry time. Unset for failed jobs.
+  google.protobuf.Timestamp next_run_at = 2;
+}

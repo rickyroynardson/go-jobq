@@ -3,16 +3,20 @@ package dto
 import "time"
 
 const DefaultQueue = "default"
+const DefaultMaxAttempts = 3
 
 type Job struct {
-	ID        string
-	Queue     string
-	Type      string
-	Payload   []byte
-	State     string
-	RunAt     time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          string
+	Queue       string
+	Type        string
+	Payload     []byte
+	State       string
+	RunAt       time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Attempts    int32
+	MaxAttempts int32
+	LastError   string
 }
 
 type Claim struct {
@@ -22,10 +26,11 @@ type Claim struct {
 }
 
 type EnqueueParams struct {
-	Queue   string `json:"queue" validate:"omitempty,jobname"`
-	Type    string `json:"type" validate:"required,jobname"`
-	Payload []byte
-	RunAt   *time.Time // nil uses the database clock
+	Queue       string `json:"queue" validate:"omitempty,jobname"`
+	Type        string `json:"type" validate:"required,jobname"`
+	Payload     []byte
+	RunAt       *time.Time // nil uses the database clock
+	MaxAttempts int32      `json:"max_attempts" validate:"gte=0"`
 }
 
 type DequeueParams struct {
@@ -38,6 +43,16 @@ type AckParams struct {
 	ClaimToken string `json:"claim_token" validate:"required,uuid_rfc4122"`
 }
 
+type NackParams struct {
+	AckParams
+	ErrorMessage string `json:"error_message" validate:"excludes=\x00"`
+}
+
+type NackResult struct {
+	State     string
+	NextRunAt *time.Time
+}
+
 func (p DequeueParams) Lease(defaultLease time.Duration) time.Duration {
 	if p.LeaseSeconds == 0 {
 		return defaultLease
@@ -46,6 +61,9 @@ func (p DequeueParams) Lease(defaultLease time.Duration) time.Duration {
 }
 
 func (p EnqueueParams) WithDefaults() EnqueueParams {
+	if p.MaxAttempts == 0 {
+		p.MaxAttempts = DefaultMaxAttempts
+	}
 	if p.Queue == "" {
 		p.Queue = DefaultQueue
 	}
