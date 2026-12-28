@@ -14,6 +14,6 @@ We're building a persistent job queue for background work. An application can sc
 - **PostgreSQL:** One database stores jobs and coordinates claims. `FOR UPDATE SKIP LOCKED` lets workers take the next available job instead of waiting for a locked row. We trade strict FIFO ordering for concurrency.
 - **Leases:** Workers can process jobs without holding a database transaction open. [Dequeue reclaims expired jobs](dequeue.md), so we don't need a background sweep.
 
-**Current scope:** `Enqueue`, `Dequeue` with [claim ownership](claim-ownership.md), [Ack](acknowledgment.md), and [Nack with retries](retries.md) work today. Lease renewal is planned. Workers must handle duplicate attempts safely.
+**Current scope:** `Enqueue`, `Dequeue` with [claim ownership](claim-ownership.md), [Heartbeat](claim-ownership.md#heartbeat), [Ack](acknowledgment.md), and [Nack with retries](retries.md). Workers must handle duplicate attempts safely.
 
 See also: [Learning goals](learning-goals.md).

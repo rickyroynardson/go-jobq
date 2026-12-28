@@ -38,14 +38,19 @@ type DequeueParams struct {
 	LeaseSeconds int32    `json:"lease_seconds" validate:"gte=0"`
 }
 
-type AckParams struct {
+type ClaimParams struct {
 	JobID      string `json:"job_id" validate:"required,uuid_rfc4122"`
 	ClaimToken string `json:"claim_token" validate:"required,uuid_rfc4122"`
 }
 
 type NackParams struct {
-	AckParams
+	ClaimParams
 	ErrorMessage string `json:"error_message" validate:"excludes=\x00"`
+}
+
+type HeartbeatParams struct {
+	ClaimParams
+	LeaseSeconds int32 `json:"lease_seconds" validate:"gte=0"`
 }
 
 type NackResult struct {
@@ -53,11 +58,11 @@ type NackResult struct {
 	NextRunAt *time.Time
 }
 
-func (p DequeueParams) Lease(defaultLease time.Duration) time.Duration {
-	if p.LeaseSeconds == 0 {
+func LeaseDuration(seconds int32, defaultLease time.Duration) time.Duration {
+	if seconds == 0 {
 		return defaultLease
 	}
-	return time.Duration(p.LeaseSeconds) * time.Second
+	return time.Duration(seconds) * time.Second
 }
 
 func (p EnqueueParams) WithDefaults() EnqueueParams {

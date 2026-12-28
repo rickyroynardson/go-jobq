@@ -32,12 +32,45 @@ func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (
 	return dto.Claim{}, f.err
 }
 
-func (f *fakeJobs) Ack(context.Context, dto.AckParams) error {
+func (f *fakeJobs) Ack(context.Context, dto.ClaimParams) error {
 	return f.err
 }
 
 func (f *fakeJobs) Nack(context.Context, dto.NackParams) (dto.NackResult, error) {
 	return dto.NackResult{}, f.err
+}
+
+func (f *fakeJobs) Heartbeat(_ context.Context, _ dto.ClaimParams, lease time.Duration) (time.Time, error) {
+	f.lease = lease
+	return time.Unix(100, 0).Add(lease), f.err
+}
+
+func TestHeartbeat(t *testing.T) {
+	const id = "9ec1730d-b011-44ae-a2db-bd20f6ec1ec8"
+	jobs := &fakeJobs{}
+	s := New(jobs, 45*time.Second)
+	for seconds, want := range map[int32]time.Duration{0: 45 * time.Second, 10: 10 * time.Second} {
+		resp, err := s.Heartbeat(t.Context(), &jobqv1.HeartbeatRequest{JobId: id, ClaimToken: id, LeaseSeconds: seconds})
+		if err != nil || jobs.lease != want || !resp.LeaseExpiresAt.AsTime().Equal(time.Unix(100, 0).Add(want)) {
+			t.Fatalf("lease_seconds=%d: got %v, %v", seconds, resp, err)
+		}
+	}
+}
+
+func TestHeartbeatRejectsInvalidRequests(t *testing.T) {
+	const id = "9ec1730d-b011-44ae-a2db-bd20f6ec1ec8"
+	s := New(nil, time.Minute)
+	for field, req := range map[string]*jobqv1.HeartbeatRequest{
+		"request":       nil,
+		"job_id":        {JobId: "bad", ClaimToken: id},
+		"claim_token":   {JobId: id, ClaimToken: "bad"},
+		"lease_seconds": {JobId: id, ClaimToken: id, LeaseSeconds: -1},
+	} {
+		_, err := s.Heartbeat(t.Context(), req)
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), field) {
+			t.Errorf("%s: expected field-specific InvalidArgument, got %v", field, err)
+		}
+	}
 }
 
 func TestNackRejectsInvalidRequests(t *testing.T) {

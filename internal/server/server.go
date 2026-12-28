@@ -21,8 +21,9 @@ import (
 type JobRepository interface {
 	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error)
 	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Claim, error)
-	Ack(ctx context.Context, p dto.AckParams) error
+	Ack(ctx context.Context, p dto.ClaimParams) error
 	Nack(ctx context.Context, p dto.NackParams) (dto.NackResult, error)
+	Heartbeat(ctx context.Context, claim dto.ClaimParams, lease time.Duration) (time.Time, error)
 }
 
 type Server struct {
@@ -63,7 +64,8 @@ func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobq
 		return nil, err
 	}
 
-	claim, err := s.jobs.Dequeue(ctx, params.Queues, params.Lease(s.defaultLease))
+	lease := dto.LeaseDuration(params.LeaseSeconds, s.defaultLease)
+	claim, err := s.jobs.Dequeue(ctx, params.Queues, lease)
 	if errors.Is(err, repository.ErrNoJob) {
 		return &jobqv1.DequeueResponse{}, nil
 	}
@@ -108,6 +110,19 @@ func (s *Server) Nack(ctx context.Context, req *jobqv1.NackRequest) (*jobqv1.Nac
 		resp.NextRunAt = timestamppb.New(*result.NextRunAt)
 	}
 	return resp, nil
+}
+
+func (s *Server) Heartbeat(ctx context.Context, req *jobqv1.HeartbeatRequest) (*jobqv1.HeartbeatResponse, error) {
+	params, err := parseHeartbeat(req)
+	if err != nil {
+		return nil, err
+	}
+	lease := dto.LeaseDuration(params.LeaseSeconds, s.defaultLease)
+	deadline, err := s.jobs.Heartbeat(ctx, params.ClaimParams, lease)
+	if err != nil {
+		return nil, rpcError(ctx, "heartbeat", err)
+	}
+	return &jobqv1.HeartbeatResponse{LeaseExpiresAt: timestamppb.New(deadline)}, nil
 }
 
 func rpcError(ctx context.Context, op string, err error) error {

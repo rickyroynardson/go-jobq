@@ -10,6 +10,7 @@ service JobQueueService {
   rpc Dequeue(DequeueRequest) returns (DequeueResponse);
   rpc Ack(AckRequest) returns (AckResponse);
   rpc Nack(NackRequest) returns (NackResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
 }
 
 // JobState mirrors the job_state enum in postgres schema.
@@ -85,4 +86,16 @@ message NackResponse {
   JobState state = 1;
   // Earliest retry time. Unset for failed jobs.
   google.protobuf.Timestamp next_run_at = 2;
+}
+
+message HeartbeatRequest {
+  string job_id = 1;
+  string claim_token = 2;
+  // Renew from the database's current time. Zero uses the server default.
+  // A shorter duration never reduces the current lease.
+  int32 lease_seconds = 3;
+}
+
+message HeartbeatResponse {
+  google.protobuf.Timestamp lease_expires_at = 1;
 }

@@ -55,13 +55,27 @@ func parseDequeue(req *jobqv1.DequeueRequest) (dto.DequeueParams, error) {
 	return params, nil
 }
 
-func parseAck(req *jobqv1.AckRequest) (dto.AckParams, error) {
+func parseAck(req *jobqv1.AckRequest) (dto.ClaimParams, error) {
 	if req == nil {
-		return dto.AckParams{}, status.Error(codes.InvalidArgument, "request is required")
+		return dto.ClaimParams{}, status.Error(codes.InvalidArgument, "request is required")
 	}
-	params := dto.AckParams{JobID: req.JobId, ClaimToken: req.ClaimToken}
+	params := dto.ClaimParams{JobID: req.JobId, ClaimToken: req.ClaimToken}
 	if err := params.Validate(); err != nil {
-		return dto.AckParams{}, validationError(err)
+		return dto.ClaimParams{}, validationError(err)
+	}
+	return params, nil
+}
+
+func parseHeartbeat(req *jobqv1.HeartbeatRequest) (dto.HeartbeatParams, error) {
+	if req == nil {
+		return dto.HeartbeatParams{}, status.Error(codes.InvalidArgument, "request is required")
+	}
+	params := dto.HeartbeatParams{
+		ClaimParams:  dto.ClaimParams{JobID: req.JobId, ClaimToken: req.ClaimToken},
+		LeaseSeconds: req.LeaseSeconds,
+	}
+	if err := params.Validate(); err != nil {
+		return dto.HeartbeatParams{}, validationError(err)
 	}
 	return params, nil
 }
@@ -71,7 +85,7 @@ func parseNack(req *jobqv1.NackRequest) (dto.NackParams, error) {
 		return dto.NackParams{}, status.Error(codes.InvalidArgument, "request is required")
 	}
 	params := dto.NackParams{
-		AckParams:    dto.AckParams{JobID: req.JobId, ClaimToken: req.ClaimToken},
+		ClaimParams:  dto.ClaimParams{JobID: req.JobId, ClaimToken: req.ClaimToken},
 		ErrorMessage: req.ErrorMessage,
 	}
 	if err := params.Validate(); err != nil {

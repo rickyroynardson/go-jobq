@@ -19,10 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	JobQueueService_Enqueue_FullMethodName = "/jobq.v1.JobQueueService/Enqueue"
-	JobQueueService_Dequeue_FullMethodName = "/jobq.v1.JobQueueService/Dequeue"
-	JobQueueService_Ack_FullMethodName     = "/jobq.v1.JobQueueService/Ack"
-	JobQueueService_Nack_FullMethodName    = "/jobq.v1.JobQueueService/Nack"
+	JobQueueService_Enqueue_FullMethodName   = "/jobq.v1.JobQueueService/Enqueue"
+	JobQueueService_Dequeue_FullMethodName   = "/jobq.v1.JobQueueService/Dequeue"
+	JobQueueService_Ack_FullMethodName       = "/jobq.v1.JobQueueService/Ack"
+	JobQueueService_Nack_FullMethodName      = "/jobq.v1.JobQueueService/Nack"
+	JobQueueService_Heartbeat_FullMethodName = "/jobq.v1.JobQueueService/Heartbeat"
 )
 
 // JobQueueServiceClient is the client API for JobQueueService service.
@@ -32,8 +33,8 @@ type JobQueueServiceClient interface {
 	Enqueue(ctx context.Context, in *EnqueueRequest, opts ...grpc.CallOption) (*EnqueueResponse, error)
 	Dequeue(ctx context.Context, in *DequeueRequest, opts ...grpc.CallOption) (*DequeueResponse, error)
 	Ack(ctx context.Context, in *AckRequest, opts ...grpc.CallOption) (*AckResponse, error)
-	// Report a failed attempt while the claim is current and unexpired.
 	Nack(ctx context.Context, in *NackRequest, opts ...grpc.CallOption) (*NackResponse, error)
+	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
 }
 
 type jobQueueServiceClient struct {
@@ -84,6 +85,16 @@ func (c *jobQueueServiceClient) Nack(ctx context.Context, in *NackRequest, opts 
 	return out, nil
 }
 
+func (c *jobQueueServiceClient) Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HeartbeatResponse)
+	err := c.cc.Invoke(ctx, JobQueueService_Heartbeat_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // JobQueueServiceServer is the server API for JobQueueService service.
 // All implementations must embed UnimplementedJobQueueServiceServer
 // for forward compatibility.
@@ -91,8 +102,8 @@ type JobQueueServiceServer interface {
 	Enqueue(context.Context, *EnqueueRequest) (*EnqueueResponse, error)
 	Dequeue(context.Context, *DequeueRequest) (*DequeueResponse, error)
 	Ack(context.Context, *AckRequest) (*AckResponse, error)
-	// Report a failed attempt while the claim is current and unexpired.
 	Nack(context.Context, *NackRequest) (*NackResponse, error)
+	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)
 	mustEmbedUnimplementedJobQueueServiceServer()
 }
 
@@ -114,6 +125,9 @@ func (UnimplementedJobQueueServiceServer) Ack(context.Context, *AckRequest) (*Ac
 }
 func (UnimplementedJobQueueServiceServer) Nack(context.Context, *NackRequest) (*NackResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Nack not implemented")
+}
+func (UnimplementedJobQueueServiceServer) Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Heartbeat not implemented")
 }
 func (UnimplementedJobQueueServiceServer) mustEmbedUnimplementedJobQueueServiceServer() {}
 func (UnimplementedJobQueueServiceServer) testEmbeddedByValue()                         {}
@@ -208,6 +222,24 @@ func _JobQueueService_Nack_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _JobQueueService_Heartbeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HeartbeatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(JobQueueServiceServer).Heartbeat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: JobQueueService_Heartbeat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(JobQueueServiceServer).Heartbeat(ctx, req.(*HeartbeatRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // JobQueueService_ServiceDesc is the grpc.ServiceDesc for JobQueueService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -230,6 +262,10 @@ var JobQueueService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Nack",
 			Handler:    _JobQueueService_Nack_Handler,
+		},
+		{
+			MethodName: "Heartbeat",
+			Handler:    _JobQueueService_Heartbeat_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

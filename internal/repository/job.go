@@ -108,8 +108,36 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 	return claim, nil
 }
 
+// Heartbeat checks expiry after taking the row lock, since a competing
+// transaction may hold the lock until after the lease expires.
+func (r *JobRepository) Heartbeat(ctx context.Context, claim dto.ClaimParams, lease time.Duration) (time.Time, error) {
+	const q = `
+		WITH owned AS (
+			SELECT id, lease_expires_at FROM jobs
+			WHERE id = $1 AND claim_token = $2 AND state = 'running'
+			FOR UPDATE
+		)
+		UPDATE jobs
+		SET lease_expires_at = GREATEST(owned.lease_expires_at,
+				clock_timestamp() + make_interval(secs => $3::double precision)),
+			updated_at = clock_timestamp()
+		FROM owned
+		WHERE jobs.id = owned.id AND owned.lease_expires_at > clock_timestamp()
+		RETURNING jobs.lease_expires_at`
+
+	var deadline time.Time
+	err := r.pool.QueryRow(ctx, q, claim.JobID, claim.ClaimToken, lease.Seconds()).Scan(&deadline)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, ErrClaimLost
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("repository: heartbeat: %w", err)
+	}
+	return deadline, nil
+}
+
 // Ack checks ownership and completes the job in the same statement.
-func (r *JobRepository) Ack(ctx context.Context, p dto.AckParams) error {
+func (r *JobRepository) Ack(ctx context.Context, p dto.ClaimParams) error {
 	const q = `
 		UPDATE jobs
 		SET state = 'succeeded', claim_token = NULL, lease_expires_at = NULL,

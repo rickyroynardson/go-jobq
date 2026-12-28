@@ -50,7 +50,8 @@ func validateParams(params any) error {
 	}
 }
 
-func (p EnqueueParams) Validate() error { return validateParams(p) }
-func (p DequeueParams) Validate() error { return validateParams(p) }
-func (p AckParams) Validate() error     { return validateParams(p) }
-func (p NackParams) Validate() error    { return validateParams(p) }
+func (p EnqueueParams) Validate() error   { return validateParams(p) }
+func (p DequeueParams) Validate() error   { return validateParams(p) }
+func (p ClaimParams) Validate() error     { return validateParams(p) }
+func (p NackParams) Validate() error      { return validateParams(p) }
+func (p HeartbeatParams) Validate() error { return validateParams(p) }
