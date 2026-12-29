@@ -13,7 +13,8 @@ import (
 )
 
 type Config struct {
-	Env string
+	Env              string
+	TelemetryEnabled bool
 	// GRPCAddr is the address the gRPC server listens on, e.g. ":9090".
 	GRPCAddr string
 	// DatabaseURL is the postgres connection string used by the pgx pool.
@@ -34,7 +35,9 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Env:         appEnv,
+		Env: appEnv,
+		TelemetryEnabled: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" &&
+			!strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true"),
 		GRPCAddr:    env("JOBQD_GRPC_ADDR", ":9090"),
 		DatabaseURL: env("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"),
 	}

@@ -9,6 +9,8 @@ import (
 
 var envKeys = []string{
 	"APP_ENV",
+	"OTEL_EXPORTER_OTLP_ENDPOINT",
+	"OTEL_SDK_DISABLED",
 	"JOBQD_GRPC_ADDR",
 	"DATABASE_URL",
 	"JOBQD_DEFAULT_LEASE",
@@ -34,6 +36,25 @@ func useEnvFile(t *testing.T, contents string) {
 		t.Fatalf("write .env: %v", err)
 	}
 	t.Chdir(dir)
+}
+
+func TestTelemetryOptIn(t *testing.T) {
+	clearEnv(t)
+	useEnvFile(t, "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317\n")
+	cfg, err := Load()
+	if err != nil || cfg.TelemetryEnabled {
+		t.Fatalf("expected telemetry off by default: %v", err)
+	}
+	t.Setenv("APP_ENV", "development")
+	cfg, err = Load()
+	if err != nil || !cfg.TelemetryEnabled {
+		t.Fatalf("expected telemetry enabled by endpoint: %v", err)
+	}
+	t.Setenv("OTEL_SDK_DISABLED", "true")
+	cfg, err = Load()
+	if err != nil || cfg.TelemetryEnabled {
+		t.Fatalf("expected disabled flag to override endpoint: %v", err)
+	}
 }
 
 func TestLoadDefaults(t *testing.T) {

@@ -11,10 +11,12 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 
 	"github.com/rickyroynardson/go-jobq/internal/config"
+	"github.com/rickyroynardson/go-jobq/internal/observability"
 	"github.com/rickyroynardson/go-jobq/internal/repository"
 	"github.com/rickyroynardson/go-jobq/internal/server"
 	"github.com/rickyroynardson/go-jobq/internal/store"
@@ -37,8 +39,25 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := store.NewPool(ctx, cfg.DatabaseURL)
+	if cfg.TelemetryEnabled {
+		telemetry, err := observability.New(ctx, cfg.Env)
+		if err != nil {
+			return err
+		}
+		telemetry.Install()
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+			defer cancel()
+			if err := telemetry.Shutdown(shutdownCtx); err != nil {
+				slog.Error("telemetry shutdown failed", "err", err)
+			}
+		}()
+	}
+
+	startup, span := otel.Tracer("jobqd").Start(ctx, "jobqd.startup")
+	pool, err := store.NewPool(startup, cfg.DatabaseURL)
 	if err != nil {
+		span.End()
 		return err
 	}
 	defer pool.Close()
@@ -47,6 +66,7 @@ func run() error {
 
 	lis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {
+		span.End()
 		return fmt.Errorf("listen %s: %w", cfg.GRPCAddr, err)
 	}
 
@@ -54,9 +74,17 @@ func run() error {
 	jobqv1.RegisterJobQueueServiceServer(grpcServer, server.New(jobs, cfg.DefaultLease))
 	reflection.Register(grpcServer)
 
+	starts, err := otel.Meter("jobqd").Int64Counter("jobqd.starts")
+	if err != nil {
+		otel.Handle(err)
+	} else {
+		starts.Add(startup, 1)
+	}
+	slog.InfoContext(startup, "jobqd: listening", "addr", lis.Addr().String(), "env", cfg.Env, "telemetry_enabled", cfg.TelemetryEnabled)
+	span.End()
+
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.Info("jobqd: listening", "addr", lis.Addr().String(), "env", cfg.Env)
 		serveErr <- grpcServer.Serve(lis)
 	}()
 

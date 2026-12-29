@@ -18,4 +18,4 @@ We're building a persistent job queue for background work. An application can sc
 
 The [Go producer SDK](producer.md) submits immediate or scheduled jobs. The [Go worker SDK](worker.md) handles polling, heartbeats, acknowledgments, and graceful shutdown.
 
-See also: [Run the examples](../examples/README.md) · [Learning goals](learning-goals.md).
+See also: [Run the examples](../examples/README.md) · [OpenTelemetry](observability.md) · [Learning goals](learning-goals.md).
