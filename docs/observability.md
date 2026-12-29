@@ -2,6 +2,18 @@
 
 `jobqd` exports traces, metrics, and `slog` records via OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Local logs still go to stderr. Set `OTEL_SDK_DISABLED=true` to disable export even with an endpoint configured.
 
+## Job lifecycle logs
+
+`JOBQD_LOG_LEVEL` controls stderr and OTLP logs (default `info`). To see routine events locally, start `JOBQD_LOG_LEVEL=debug APP_ENV=development go run ./cmd/jobqd` and run the [examples](../examples/README.md). Follow one `job_id` across RPCs. Each exported record also carries the trace and span IDs of its own RPC.
+
+| Level | Events |
+| --- | --- |
+| DEBUG | Enqueued, claimed, acknowledged |
+| WARN | Retry scheduled with `next_run_at`, or lost claim with `operation` |
+| ERROR | Final Nack, unexpected repository or encoding failure |
+
+Successful heartbeats and empty polls are silent. The final Nack log covers explicit worker failures; expired final attempts cleaned up in bulk during dequeue have no per-job log. Payloads, claim tokens, and worker error messages are excluded. Use non-sensitive queue and job type names.
+
 ## Try the debug exporter
 
 With a [migrated PostgreSQL database](../examples/README.md) available, start the Collector from the repository root:
@@ -24,3 +36,13 @@ Look for the `jobqd.startup` span, the `jobqd.starts` counter, and the `jobqd: l
 `OTEL_SERVICE_NAME` defaults to `jobqd`. The `deployment.environment.name` attribute comes from `APP_ENV`. The Collector prints detailed telemetry to its container logs for local debugging. Keep sensitive data out of telemetry and use TLS for remote endpoints.
 
 Stop just the Collector with `docker compose -f deploy/docker-compose.yml --profile observability stop otel-collector`.
+
+## Follow a request into PostgreSQL
+
+Restart `jobqd` with telemetry enabled and run `go run ./examples/producer` against a development database. In the Collector output, find `jobq.v1.JobQueueService/Enqueue` and an `INSERT` span with the same trace ID. The query's parent ID matches the RPC's span ID.
+
+`otelgrpc` measures server RPC duration and status. `otelpgx` measures pool acquisition and database calls from the client's perspective, including network time. A slow acquisition suggests pool contention. A slow query span warrants checking PostgreSQL. Queries starting with a CTE appear as `WITH`; use the parent RPC to distinguish Dequeue from Heartbeat.
+
+Database spans omit SQL, parameters, connection details, and exception messages that could echo job data. This also suppresses their error status. Check the RPC status, database error metrics, and server logs for failures.
+
+Empty polls generate traces too. For busy deployments, `OTEL_TRACES_SAMPLER=parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG=0.1` samples about 10% of root traces while preserving upstream sampling decisions. Metrics still cover all requests.

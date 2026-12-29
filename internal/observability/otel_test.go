@@ -51,7 +51,11 @@ func TestExportOnShutdown(t *testing.T) {
 	}
 	ctx, span := tel.traces.Tracer("test").Start(t.Context(), "startup")
 	id := span.SpanContext().TraceID()
-	slog.New(tel.logHandler()).InfoContext(ctx, "listening")
+	logger := slog.New(levelHandler{tel.logHandler(), slog.LevelInfo}).With("component", "test")
+	if logger.Enabled(ctx, slog.LevelDebug) {
+		t.Error("debug logs enabled at info level")
+	}
+	logger.InfoContext(ctx, "listening")
 	counter, err := tel.metrics.Meter("test").Int64Counter("starts")
 	if err != nil {
 		t.Fatal(err)

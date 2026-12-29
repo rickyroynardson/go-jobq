@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -39,12 +41,18 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	local := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	slog.SetDefault(local)
+	var dbTracer pgx.QueryTracer
+	var grpcOpts []grpc.ServerOption
 	if cfg.TelemetryEnabled {
 		telemetry, err := observability.New(ctx, cfg.Env)
 		if err != nil {
 			return err
 		}
-		telemetry.Install()
+		telemetry.Install(local, cfg.LogLevel)
+		dbTracer = observability.PostgresTracer(otel.GetTracerProvider())
+		grpcOpts = append(grpcOpts, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 		defer func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 			defer cancel()
@@ -55,7 +63,7 @@ func run() error {
 	}
 
 	startup, span := otel.Tracer("jobqd").Start(ctx, "jobqd.startup")
-	pool, err := store.NewPool(startup, cfg.DatabaseURL)
+	pool, err := store.NewPool(startup, cfg.DatabaseURL, dbTracer)
 	if err != nil {
 		span.End()
 		return err
@@ -70,7 +78,7 @@ func run() error {
 		return fmt.Errorf("listen %s: %w", cfg.GRPCAddr, err)
 	}
 
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(grpcOpts...)
 	jobqv1.RegisterJobQueueServiceServer(grpcServer, server.New(jobs, cfg.DefaultLease))
 	reflection.Register(grpcServer)
 

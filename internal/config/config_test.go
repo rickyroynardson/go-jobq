@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ var envKeys = []string{
 	"OTEL_EXPORTER_OTLP_ENDPOINT",
 	"OTEL_SDK_DISABLED",
 	"JOBQD_GRPC_ADDR",
+	"JOBQD_LOG_LEVEL",
 	"DATABASE_URL",
 	"JOBQD_DEFAULT_LEASE",
 	"JOBQD_SHUTDOWN_TIMEOUT",
@@ -36,6 +38,21 @@ func useEnvFile(t *testing.T, contents string) {
 		t.Fatalf("write .env: %v", err)
 	}
 	t.Chdir(dir)
+}
+
+func TestLogLevel(t *testing.T) {
+	clearEnv(t)
+	for raw, want := range map[string]slog.Level{"": slog.LevelInfo, "debug": slog.LevelDebug, "WARN": slog.LevelWarn} {
+		t.Setenv("JOBQD_LOG_LEVEL", raw)
+		cfg, err := Load()
+		if err != nil || cfg.LogLevel != want {
+			t.Fatalf("level %q: got %v, %v", raw, cfg.LogLevel, err)
+		}
+	}
+	t.Setenv("JOBQD_LOG_LEVEL", "invalid")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted invalid log level")
+	}
 }
 
 func TestTelemetryOptIn(t *testing.T) {

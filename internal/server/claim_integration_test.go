@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -20,6 +21,11 @@ import (
 
 func newTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	return newTestPoolWithTracer(t, nil)
+}
+
+func newTestPoolWithTracer(t *testing.T, tracer pgx.QueryTracer) *pgxpool.Pool {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping PostgreSQL integration test in short mode")
 	}
@@ -33,7 +39,7 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool, err := store.NewPool(ctx, url)
+	pool, err := store.NewPool(ctx, url, tracer)
 	if err != nil {
 		t.Fatal(err)
 	}

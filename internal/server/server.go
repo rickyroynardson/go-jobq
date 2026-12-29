@@ -49,6 +49,8 @@ func (s *Server) Enqueue(ctx context.Context, req *jobqv1.EnqueueRequest) (*jobq
 		return nil, rpcError(ctx, "enqueue", err)
 	}
 
+	slog.DebugContext(ctx, "job enqueued", "job_id", job.ID, "queue", job.Queue,
+		"job_type", job.Type, "run_at", job.RunAt, "max_attempts", job.MaxAttempts)
 	pb, err := toProtoJob(job)
 	if err != nil {
 		return nil, rpcError(ctx, "encode job", err)
@@ -73,6 +75,9 @@ func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobq
 		return nil, rpcError(ctx, "dequeue", err)
 	}
 
+	slog.DebugContext(ctx, "job claimed", "job_id", claim.Job.ID, "queue", claim.Job.Queue,
+		"job_type", claim.Job.Type, "attempt", claim.Job.Attempts, "max_attempts", claim.Job.MaxAttempts,
+		"lease_expires_at", claim.LeaseExpiresAt)
 	pb, err := toProtoJob(claim.Job)
 	if err != nil {
 		return nil, rpcError(ctx, "encode job", err)
@@ -91,8 +96,9 @@ func (s *Server) Ack(ctx context.Context, req *jobqv1.AckRequest) (*jobqv1.AckRe
 	}
 	err = s.jobs.Ack(ctx, params)
 	if err != nil {
-		return nil, rpcError(ctx, "ack", err)
+		return nil, claimError(ctx, "ack", params.JobID, err)
 	}
+	slog.DebugContext(ctx, "job acknowledged", "job_id", params.JobID)
 	return &jobqv1.AckResponse{}, nil
 }
 
@@ -103,11 +109,16 @@ func (s *Server) Nack(ctx context.Context, req *jobqv1.NackRequest) (*jobqv1.Nac
 	}
 	result, err := s.jobs.Nack(ctx, params)
 	if err != nil {
-		return nil, rpcError(ctx, "nack", err)
+		return nil, claimError(ctx, "nack", params.JobID, err)
 	}
 	resp := &jobqv1.NackResponse{State: toProtoState(result.State)}
 	if result.NextRunAt != nil {
 		resp.NextRunAt = timestamppb.New(*result.NextRunAt)
+		slog.WarnContext(ctx, "job retry scheduled", "job_id", params.JobID,
+			"attempt", result.Attempts, "max_attempts", result.MaxAttempts, "next_run_at", *result.NextRunAt)
+	} else if result.State == "failed" {
+		slog.ErrorContext(ctx, "job attempts exhausted", "job_id", params.JobID,
+			"attempt", result.Attempts, "max_attempts", result.MaxAttempts)
 	}
 	return resp, nil
 }
@@ -120,15 +131,20 @@ func (s *Server) Heartbeat(ctx context.Context, req *jobqv1.HeartbeatRequest) (*
 	lease := dto.LeaseDuration(params.LeaseSeconds, s.defaultLease)
 	deadline, err := s.jobs.Heartbeat(ctx, params.ClaimParams, lease)
 	if err != nil {
-		return nil, rpcError(ctx, "heartbeat", err)
+		return nil, claimError(ctx, "heartbeat", params.JobID, err)
 	}
 	return &jobqv1.HeartbeatResponse{LeaseExpiresAt: timestamppb.New(deadline)}, nil
 }
 
-func rpcError(ctx context.Context, op string, err error) error {
+func claimError(ctx context.Context, op, jobID string, err error) error {
 	if errors.Is(err, repository.ErrClaimLost) {
+		slog.WarnContext(ctx, "job claim lost", "job_id", jobID, "operation", op)
 		return status.Error(codes.FailedPrecondition, "claim is no longer active")
 	}
+	return rpcError(ctx, op, err)
+}
+
+func rpcError(ctx context.Context, op string, err error) error {
 	if ctx.Err() != nil {
 		return status.FromContextError(ctx.Err()).Err()
 	}
@@ -138,7 +154,13 @@ func rpcError(ctx context.Context, op string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return status.FromContextError(context.DeadlineExceeded).Err()
 	}
-	slog.ErrorContext(ctx, "job request failed", "operation", op, "err", err)
+	// Database error messages may contain job data.
+	var sqlErr interface{ SQLState() string }
+	if errors.As(err, &sqlErr) {
+		slog.ErrorContext(ctx, "job request failed", "operation", op, "sqlstate", sqlErr.SQLState())
+	} else {
+		slog.ErrorContext(ctx, "job request failed", "operation", op, "error_type", fmt.Sprintf("%T", err))
+	}
 	return status.Error(codes.Internal, op+" failed")
 }
 

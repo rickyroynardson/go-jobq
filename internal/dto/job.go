@@ -54,8 +54,10 @@ type HeartbeatParams struct {
 }
 
 type NackResult struct {
-	State     string
-	NextRunAt *time.Time
+	State       string
+	NextRunAt   *time.Time
+	Attempts    int32
+	MaxAttempts int32
 }
 
 func LeaseDuration(seconds int32, defaultLease time.Duration) time.Duration {

@@ -170,11 +170,11 @@ func (r *JobRepository) Nack(ctx context.Context, p dto.NackParams) (dto.NackRes
 			updated_at = now()
 		WHERE id = $1 AND claim_token = $2
 			AND state = 'running' AND lease_expires_at > clock_timestamp()
-		RETURNING state, CASE WHEN state = 'queued' THEN run_at END`
+		RETURNING state, CASE WHEN state = 'queued' THEN run_at END, attempts, max_attempts`
 
 	var result dto.NackResult
 	err := r.pool.QueryRow(ctx, q, p.JobID, p.ClaimToken, p.ErrorMessage, retrySeconds).
-		Scan(&result.State, &result.NextRunAt)
+		Scan(&result.State, &result.NextRunAt, &result.Attempts, &result.MaxAttempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.NackResult{}, ErrClaimLost
 	}

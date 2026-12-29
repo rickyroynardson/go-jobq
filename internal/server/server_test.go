@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -19,17 +21,19 @@ import (
 )
 
 type fakeJobs struct {
+	claim dto.Claim
+	nack  dto.NackResult
 	err   error
 	lease time.Duration
 }
 
 func (f *fakeJobs) Enqueue(context.Context, dto.EnqueueParams) (dto.Job, error) {
-	return dto.Job{}, f.err
+	return f.claim.Job, f.err
 }
 
 func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (dto.Claim, error) {
 	f.lease = lease
-	return dto.Claim{}, f.err
+	return f.claim, f.err
 }
 
 func (f *fakeJobs) Ack(context.Context, dto.ClaimParams) error {
@@ -37,12 +41,71 @@ func (f *fakeJobs) Ack(context.Context, dto.ClaimParams) error {
 }
 
 func (f *fakeJobs) Nack(context.Context, dto.NackParams) (dto.NackResult, error) {
-	return dto.NackResult{}, f.err
+	return f.nack, f.err
 }
 
 func (f *fakeJobs) Heartbeat(_ context.Context, _ dto.ClaimParams, lease time.Duration) (time.Time, error) {
 	f.lease = lease
 	return time.Unix(100, 0).Add(lease), f.err
+}
+
+func TestLifecycleLogs(t *testing.T) {
+	var buf bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	const id = "9ec1730d-b011-44ae-a2db-bd20f6ec1ec8"
+	const token = "903148a1-44c0-4a11-8f0c-fe5c47b8bb14"
+	jobs := &fakeJobs{claim: dto.Claim{Token: token, Job: dto.Job{
+		ID: id, Queue: "demo", Type: "welcome", Payload: []byte(`{"key":"private-data"}`),
+		Attempts: 1, MaxAttempts: 2, LastError: "private-error",
+	}}}
+	s := New(jobs, time.Minute)
+	ctx := t.Context()
+	check := func(err error, fields ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := buf.String()
+		buf.Reset()
+		for _, field := range append(fields, "job_id="+id) {
+			if !strings.Contains(line, field) {
+				t.Errorf("missing %q in %s", field, line)
+			}
+		}
+		if strings.Contains(line, token) || strings.Contains(line, "private-") {
+			t.Error("sensitive data logged")
+		}
+	}
+	_, err := s.Enqueue(ctx, &jobqv1.EnqueueRequest{Type: "welcome"})
+	check(err, "level=DEBUG", "job enqueued", "queue=demo", "job_type=welcome")
+	_, err = s.Dequeue(ctx, &jobqv1.DequeueRequest{})
+	check(err, "level=DEBUG", "job claimed", "attempt=1")
+	ack := &jobqv1.AckRequest{JobId: id, ClaimToken: token}
+	_, err = s.Ack(ctx, ack)
+	check(err, "level=DEBUG", "job acknowledged")
+	next := time.Now().Add(time.Minute)
+	nack := &jobqv1.NackRequest{JobId: id, ClaimToken: token, ErrorMessage: "private-error"}
+	jobs.nack = dto.NackResult{State: "queued", NextRunAt: &next, Attempts: 1, MaxAttempts: 2}
+	_, err = s.Nack(ctx, nack)
+	check(err, "level=WARN", "job retry scheduled", "attempt=1", "max_attempts=2", "next_run_at=")
+	jobs.nack = dto.NackResult{State: "failed", Attempts: 2, MaxAttempts: 2}
+	_, err = s.Nack(ctx, nack)
+	check(err, "level=ERROR", "job attempts exhausted", "attempt=2")
+	jobs.err = repository.ErrClaimLost
+	_, err = s.Ack(ctx, ack)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatal(err)
+	}
+	check(nil, "level=WARN", "job claim lost", "operation=ack")
+	jobs.err = nil
+	if _, err := s.Heartbeat(ctx, &jobqv1.HeartbeatRequest{JobId: id, ClaimToken: token}); err != nil {
+		t.Fatal(err)
+	}
+	jobs.err = repository.ErrNoJob
+	if _, err := s.Dequeue(ctx, &jobqv1.DequeueRequest{}); err != nil || buf.Len() != 0 {
+		t.Fatalf("expected silent heartbeat and empty poll: %v, %s", err, &buf)
+	}
 }
 
 func TestHeartbeat(t *testing.T) {

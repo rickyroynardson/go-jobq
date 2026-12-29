@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
@@ -57,8 +56,7 @@ func New(ctx context.Context, env string) (*Telemetry, error) {
 }
 
 // Install sets process-wide providers once, before the server starts.
-func (t *Telemetry) Install() {
-	local := slog.New(slog.NewTextHandler(os.Stderr, nil))
+func (t *Telemetry) Install(local *slog.Logger, level slog.Level) {
 	// Export failures must never feed back into the log exporter.
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
 		local.Error("telemetry export failed", "err", err)
@@ -66,7 +64,25 @@ func (t *Telemetry) Install() {
 	otel.SetTracerProvider(t.traces)
 	otel.SetMeterProvider(t.metrics)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
-	slog.SetDefault(slog.New(slog.NewMultiHandler(local.Handler(), t.logHandler())))
+	slog.SetDefault(slog.New(slog.NewMultiHandler(local.Handler(), levelHandler{t.logHandler(), level})))
+}
+
+// The OTel bridge has no slog.HandlerOptions. Apply the same threshold as stderr.
+type levelHandler struct {
+	slog.Handler
+	min slog.Level
+}
+
+func (h levelHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= h.min && h.Handler.Enabled(ctx, level)
+}
+
+func (h levelHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return levelHandler{h.Handler.WithAttrs(attrs), h.min}
+}
+
+func (h levelHandler) WithGroup(name string) slog.Handler {
+	return levelHandler{h.Handler.WithGroup(name), h.min}
 }
 
 func (t *Telemetry) logHandler() slog.Handler {

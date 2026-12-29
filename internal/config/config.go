@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 type Config struct {
 	Env              string
 	TelemetryEnabled bool
+	LogLevel         slog.Level
 	// GRPCAddr is the address the gRPC server listens on, e.g. ":9090".
 	GRPCAddr string
 	// DatabaseURL is the postgres connection string used by the pgx pool.
@@ -40,6 +42,10 @@ func Load() (Config, error) {
 			!strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true"),
 		GRPCAddr:    env("JOBQD_GRPC_ADDR", ":9090"),
 		DatabaseURL: env("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"),
+	}
+
+	if err := cfg.LogLevel.UnmarshalText([]byte(env("JOBQD_LOG_LEVEL", "info"))); err != nil {
+		return Config{}, fmt.Errorf("config: JOBQD_LOG_LEVEL: %w", err)
 	}
 
 	lease, err := envDuration("JOBQD_DEFAULT_LEASE", 60*time.Second)
