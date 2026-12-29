@@ -16,6 +16,6 @@ We're building a persistent job queue for background work. An application can sc
 
 **Current scope:** `Enqueue`, `Dequeue` with [claim ownership](claim-ownership.md), [Heartbeat](claim-ownership.md#heartbeat), [Ack](acknowledgment.md), and [Nack with retries](retries.md). Workers must handle duplicate attempts safely.
 
-The [Go worker SDK](worker.md) handles polling, heartbeats, acknowledgments, and graceful shutdown.
+The [Go producer SDK](producer.md) submits immediate or scheduled jobs. The [Go worker SDK](worker.md) handles polling, heartbeats, acknowledgments, and graceful shutdown.
 
 See also: [Learning goals](learning-goals.md).

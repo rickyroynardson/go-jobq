@@ -22,6 +22,7 @@ type fakeClient struct {
 	nacks   chan *jobqv1.NackRequest
 	beats   chan *jobqv1.HeartbeatRequest
 	beatErr error
+	onNack  func()
 }
 
 func newClient() *fakeClient {
@@ -36,7 +37,7 @@ func newClient() *fakeClient {
 func (f *fakeClient) Dequeue(_ context.Context, req *jobqv1.DequeueRequest, _ ...grpc.CallOption) (*jobqv1.DequeueResponse, error) {
 	f.polls <- req
 	return &jobqv1.DequeueResponse{
-		Job: &jobqv1.Job{Id: "job"}, ClaimToken: "token",
+		Job: &jobqv1.Job{Id: "job", Type: "welcome"}, ClaimToken: "token",
 		LeaseExpiresAt: timestamppb.New(time.Now().Add(time.Duration(req.LeaseSeconds) * time.Second)),
 	}, nil
 }
@@ -48,6 +49,9 @@ func (f *fakeClient) Ack(_ context.Context, req *jobqv1.AckRequest, _ ...grpc.Ca
 
 func (f *fakeClient) Nack(_ context.Context, req *jobqv1.NackRequest, _ ...grpc.CallOption) (*jobqv1.NackResponse, error) {
 	f.nacks <- req
+	if f.onNack != nil {
+		f.onNack()
+	}
 	return &jobqv1.NackResponse{}, nil
 }
 

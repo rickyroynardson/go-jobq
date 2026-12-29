@@ -1,0 +1,70 @@
+package producer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/rickyroynardson/go-jobq/internal/dto"
+	jobqv1 "github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1"
+)
+
+// Job describes work to enqueue. Only Type is required.
+type Job struct {
+	Type        string
+	Queue       string    // Empty selects the server's default queue.
+	Payload     any       // A JSON object, such as a struct or map. Nil means {}.
+	RunAt       time.Time // Zero means immediately, using the server's clock.
+	MaxAttempts int32     // Includes the initial delivery. Zero uses the server default.
+}
+
+type Producer struct {
+	client jobqv1.JobQueueServiceClient
+}
+
+// New creates a producer that can be shared across goroutines.
+func New(client jobqv1.JobQueueServiceClient) *Producer {
+	return &Producer{client: client}
+}
+
+// Enqueue submits a job once and returns the stored job. If the response is
+// lost, the server may have accepted the job even though Enqueue returned an error.
+func (p *Producer) Enqueue(ctx context.Context, job Job) (*jobqv1.Job, error) {
+	if p.client == nil {
+		return nil, errors.New("producer: client is required")
+	}
+	params := dto.EnqueueParams{Type: job.Type, Queue: job.Queue, MaxAttempts: job.MaxAttempts}
+	if err := params.Validate(); err != nil {
+		return nil, fmt.Errorf("producer: %w", err)
+	}
+	req := &jobqv1.EnqueueRequest{Type: job.Type, Queue: job.Queue, MaxAttempts: job.MaxAttempts}
+	if !job.RunAt.IsZero() {
+		req.RunAt = timestamppb.New(job.RunAt)
+		if err := req.RunAt.CheckValid(); err != nil {
+			return nil, fmt.Errorf("producer: run_at: %w", err)
+		}
+	}
+	if job.Payload != nil {
+		data, err := json.Marshal(job.Payload)
+		if err != nil {
+			return nil, fmt.Errorf("producer: marshal payload: %w", err)
+		}
+		req.Payload = &structpb.Struct{}
+		if err := req.Payload.UnmarshalJSON(data); err != nil {
+			return nil, fmt.Errorf("producer: payload must be a JSON object: %w", err)
+		}
+	}
+	resp, err := p.client.Enqueue(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.GetJob() == nil {
+		return nil, errors.New("producer: missing job in enqueue response")
+	}
+	return resp.Job, nil
+}

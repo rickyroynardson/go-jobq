@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/rickyroynardson/go-jobq/internal/repository"
+	"github.com/rickyroynardson/go-jobq/producer"
 	jobqv1 "github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1"
 	"github.com/rickyroynardson/go-jobq/worker"
 )
@@ -45,19 +46,37 @@ func TestWorkerGRPC(t *testing.T) {
 	client := jobqv1.NewJobQueueServiceClient(conn)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	p := producer.New(client)
 	for _, typ := range []string{"success", "failure"} {
-		if _, err := client.Enqueue(ctx, &jobqv1.EnqueueRequest{Type: typ, MaxAttempts: 1}); err != nil {
+		job, err := p.Enqueue(ctx, producer.Job{
+			Type: typ, Queue: "demo", MaxAttempts: 1,
+			Payload: map[string]any{"user_id": "u1"},
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
+		if job.Id == "" || job.MaxAttempts != 1 || job.State != jobqv1.JobState_JOB_STATE_QUEUED {
+			t.Fatalf("unexpected stored job: %v", job)
+		}
 	}
+	w := worker.New(client, worker.Config{Queues: []string{"demo"}, Lease: 3 * time.Second})
 	processed := 0
-	err = worker.Run(ctx, client, worker.Config{Lease: 3 * time.Second}, func(jobCtx context.Context, job *jobqv1.Job) error {
+	finish := func() {
 		processed++
 		if processed == 2 {
 			cancel()
 		}
-		if job.Type == "failure" {
-			return errors.New("test failure")
+	}
+	if err := w.Handle("failure", func(context.Context, *jobqv1.Job) error {
+		finish()
+		return errors.New("test failure")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Handle("success", func(jobCtx context.Context, job *jobqv1.Job) error {
+		defer finish()
+		if job.GetPayload().GetFields()["user_id"].GetStringValue() != "u1" {
+			return errors.New("unexpected payload")
 		}
 		select {
 		case <-renewed:
@@ -65,7 +84,10 @@ func TestWorkerGRPC(t *testing.T) {
 		case <-jobCtx.Done():
 			return jobCtx.Err()
 		}
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err = w.Run(ctx)
 	if err != nil || processed != 2 {
 		t.Fatalf("processed %d jobs: %v", processed, err)
 	}
