@@ -1,0 +1,41 @@
+{
+  "uid": "jobq-logs",
+  "title": "Job queue logs",
+  "schemaVersion": 39,
+  "time": {"from": "now-15m", "to": "now"},
+  "refresh": "10s",
+  "links": [
+    {"type": "link", "title": "Queue overview", "url": "/d/jobq-overview/job-queue-overview", "keepTime": true},
+    {"type": "link", "title": "RPC traces", "url": "/d/jobq-traces/job-queue-traces?var-traceID=${traceID}", "keepTime": true}
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "jobID", "label": "Job ID prefix", "type": "textbox",
+        "query": "", "current": {"text": "", "value": ""}
+      },
+      {
+        "name": "traceID", "label": "Trace ID", "type": "textbox",
+        "query": "", "current": {"text": "", "value": ""}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "logs", "title": "Server events",
+      "description": "Expand an event to follow its job or inspect its RPC trace. Clear both filters to see all events.",
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 24},
+      "datasource": {"type": "loki", "uid": "jobq-loki"},
+      "targets": [
+        {
+          "refId": "A", "queryType": "range", "editorMode": "code", "maxLines": 500,
+          "expr": "{service_name=~\".+\"} | scope_name=\"jobqd\" | job_id=~\"${jobID:regex}.*\" | trace_id=~\"${traceID:regex}.*\" | line_format \"{{ __line__ }}{{ if .job_id }}  job={{ .job_id }}{{ end }}{{ if .attempt }}  attempt={{ .attempt }}{{ end }}\""
+        }
+      ],
+      "options": {
+        "showTime": true, "showLabels": false, "showCommonLabels": false,
+        "enableLogDetails": true, "wrapLogMessage": true, "sortOrder": "Descending"
+      }
+    }
+  ]
+}

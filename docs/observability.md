@@ -2,7 +2,7 @@
 
 `jobqd` exports traces, metrics, and `slog` records via OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Local logs still go to stderr. Set `OTEL_SDK_DISABLED=true` to disable export even with an endpoint configured.
 
-## Local Prometheus and Grafana
+## Local Prometheus, Tempo, Loki and Grafana
 
 From the repository root, start the stack and apply migrations once PostgreSQL is ready:
 
@@ -14,7 +14,9 @@ OTEL_METRIC_EXPORT_INTERVAL=10000 \
 go run ./cmd/jobqd
 ```
 
-Open [Job queue overview](http://127.0.0.1:3000/d/jobq-overview/job-queue-overview) in Grafana. The local setup allows anonymous viewing on loopback. Use [Prometheus](http://127.0.0.1:9091) for ad hoc queries. Grafana loads its data source and dashboard from `deploy/observability/grafana/` on startup.
+Open [Job queue overview](http://127.0.0.1:3000/d/jobq-overview/job-queue-overview) in Grafana. The local setup allows anonymous viewing on loopback. Use [Prometheus](http://127.0.0.1:9091) for ad hoc queries. Grafana loads its data sources and dashboards from `deploy/observability/grafana/` on startup.
+
+If the monitoring stack was already running before adding Tempo or Loki, run `docker compose -f deploy/docker-compose.yml --profile observability restart --no-deps otel-collector grafana` after `up -d` to reload the mounted configuration.
 
 Run the [examples](../examples/README.md) in separate terminals. Submit several batches about 15 seconds apart. Rates and percentiles use five-minute windows and need at least two samples. A single batch may finish before the first scrape. Failure series appear only after a failure occurs.
 
@@ -23,12 +25,20 @@ Prometheus scrapes the Collector every five seconds. The Collector also prints a
 Stop monitoring services while leaving PostgreSQL running:
 
 ```sh
-docker compose -f deploy/docker-compose.yml --profile observability stop grafana prometheus otel-collector
+docker compose -f deploy/docker-compose.yml --profile observability stop grafana prometheus otel-collector tempo loki
 ```
 
 ## Job lifecycle logs
 
-`JOBQD_LOG_LEVEL` controls stderr and OTLP logs (default `info`). To see routine events locally, start `JOBQD_LOG_LEVEL=debug APP_ENV=development go run ./cmd/jobqd` and run the [examples](../examples/README.md). Follow one `job_id` across RPCs. Each exported record also carries the trace and span IDs of its own RPC.
+`JOBQD_LOG_LEVEL` controls stderr and OTLP logs (default `info`). To see routine events locally, start `JOBQD_LOG_LEVEL=debug OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 go run ./cmd/jobqd` and run the [examples](../examples/README.md).
+
+Open [Job logs](http://127.0.0.1:3000/d/jobq-logs/job-queue-logs). Paste the reminder's ID or its first few characters into **Job ID prefix**. At debug level, expect five records: enqueue, claim, retry, claim, acknowledgment. Expand a record for **Follow job** or **View spans**. On the trace dashboard, **Logs for selected trace** returns to the logs for that RPC. A sampled-out trace may have logs without a stored waterfall.
+
+Loki indexes service and environment. IDs are structured metadata, so filter them after the stream selector in LogQL:
+
+```logql
+{service_name="jobqd"} | job_id="your-job-id"
+```
 
 | Level | Events |
 | --- | --- |
@@ -59,7 +69,7 @@ Look for the `jobqd.startup` span, the `jobqd.starts` counter, and the `jobqd: l
 
 `OTEL_SERVICE_NAME` defaults to `jobqd`. The `deployment.environment.name` attribute comes from `APP_ENV`. The Collector prints detailed telemetry to its container logs for local debugging. Keep sensitive data out of telemetry and use TLS for remote endpoints.
 
-Stop just the Collector with `docker compose -f deploy/docker-compose.yml --profile observability stop otel-collector`.
+Starting the Collector also starts Tempo and Loki. It forwards traces to `tempo:4317` and logs to `http://loki:3100/otlp` on the Compose network. Neither backend publishes a host port. Their volumes (`tempo_data`, `loki_data`) survive container restarts. This local Loki configuration has no automatic retention limit.
 
 ## Job metrics
 
@@ -102,7 +112,9 @@ To try this locally, run the example producer with the worker stopped. After the
 
 ## Follow a request into PostgreSQL
 
-Restart `jobqd` with telemetry enabled and run `go run ./examples/producer` against a development database. In the Collector output, find `jobq.v1.JobQueueService/Enqueue` and an `INSERT` span with the same trace ID. The query's parent ID matches the RPC's span ID.
+Run `go run ./examples/producer` against a development `jobqd` with telemetry enabled. Open [RPC traces](http://127.0.0.1:3000/d/jobq-traces/job-queue-traces) from the overview. Allow about a minute for batching and indexing. Select the trace ID of an `Enqueue` row, or paste the ID into **Trace ID** and press Enter. The waterfall should show `pool.acquire` and `INSERT` beneath the RPC.
+
+The table searches up to 100 matching traces in the selected time range. Each RPC starts a separate trace unless a client supplies trace context. The job ID and trace ID are distinct; an enqueue and a later worker claim are separate traces.
 
 `otelgrpc` measures server RPC duration and status. `otelpgx` measures pool acquisition and database calls from the client's perspective, including network time. A slow acquisition suggests pool contention. A slow query span warrants checking PostgreSQL. Queries starting with a CTE appear as `WITH`; use the parent RPC to distinguish Dequeue from Heartbeat.
 

@@ -3,6 +3,10 @@
   "title": "Job queue overview",
   "description": "Shared PostgreSQL queue state and per-process jobqd activity. Assumes one database per stack.",
   "schemaVersion": 39,
+  "links": [
+    {"type": "link", "title": "Job logs", "url": "/d/jobq-logs/job-queue-logs", "keepTime": true},
+    {"type": "link", "title": "RPC traces", "url": "/d/jobq-traces/job-queue-traces", "keepTime": true}
+  ],
   "refresh": "10s",
   "time": {"from": "now-15m", "to": "now"},
   "panels": [

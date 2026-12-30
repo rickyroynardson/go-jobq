@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: Tempo
+    uid: jobq-tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: jobq-loki
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        customQuery: true
+        query: '{service_name=~".+"} | trace_id = "$${__span.traceId}"'

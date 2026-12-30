@@ -1,0 +1,57 @@
+{
+  "uid": "jobq-traces",
+  "title": "Job queue traces",
+  "schemaVersion": 39,
+  "time": {"from": "now-15m", "to": "now"},
+  "refresh": "30s",
+  "links": [
+    {"type": "link", "title": "Logs for selected trace", "url": "/d/jobq-logs/job-queue-logs?var-traceID=${traceID}", "keepTime": true},
+    {"type": "link", "title": "Queue overview", "url": "/d/jobq-overview/job-queue-overview", "keepTime": true}
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "traceID", "label": "Trace ID", "type": "textbox",
+        "query": "", "current": {"text": "", "value": ""}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "table", "title": "RPCs · select a trace ID to view its spans",
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 9},
+      "datasource": {"type": "tempo", "uid": "jobq-tempo"},
+      "targets": [
+        {
+          "refId": "A", "queryType": "traceql", "tableType": "traces", "limit": 100,
+          "query": "{ span:kind = server && name =~ \"jobq[.]v1[.]JobQueueService/.*\" }"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {"id": "byRegexp", "options": "^(traceID|Trace ID)$"},
+            "properties": [
+              {"id": "custom.width", "value": 320},
+              {"id": "links", "value": [
+                {"title": "View spans", "url": "/d/jobq-traces/job-queue-traces?${__url_time_range}&var-traceID=${__value.raw}"}
+              ]}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "nested"},
+            "properties": [{"id": "custom.hidden", "value": true}]
+          }
+        ]
+      },
+      "options": {"sortBy": [{"displayName": "Start time", "desc": true}]}
+    },
+    {
+      "id": 2, "type": "traces", "title": "Trace waterfall",
+      "gridPos": {"x": 0, "y": 9, "w": 24, "h": 16},
+      "datasource": {"type": "tempo", "uid": "jobq-tempo"},
+      "targets": [{"refId": "A", "queryType": "traceId", "query": "${traceID}"}]
+    }
+  ]
+}
