@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -30,6 +31,7 @@ func New(ctx context.Context, env string) (*Telemetry, error) {
 	res, err := resource.New(ctx,
 		resource.WithTelemetrySDK(),
 		resource.WithAttributes(attribute.String("service.name", "jobqd"),
+			attribute.String("service.instance.id", uuid.NewString()),
 			attribute.String("deployment.environment.name", env)),
 		resource.WithFromEnv(),
 	)

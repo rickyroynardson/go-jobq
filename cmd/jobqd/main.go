@@ -71,6 +71,14 @@ func run() error {
 	defer pool.Close()
 
 	jobs := repository.NewJobRepository(pool)
+	if cfg.TelemetryEnabled {
+		stopStats, err := observability.StartQueueStats(ctx, otel.Meter("jobqd"), jobs.QueueStats)
+		if err != nil {
+			otel.Handle(err)
+		} else {
+			defer stopStats()
+		}
+	}
 
 	lis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {

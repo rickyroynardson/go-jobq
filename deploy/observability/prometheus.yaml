@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: jobq-collector
+    honor_labels: true
+    track_timestamps_staleness: true
+    static_configs:
+      - targets: ["otel-collector:8889"]

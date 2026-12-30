@@ -2,6 +2,30 @@
 
 `jobqd` exports traces, metrics, and `slog` records via OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Local logs still go to stderr. Set `OTEL_SDK_DISABLED=true` to disable export even with an endpoint configured.
 
+## Local Prometheus and Grafana
+
+From the repository root, start the stack and apply migrations once PostgreSQL is ready:
+
+```sh
+docker compose -f deploy/docker-compose.yml --profile observability up -d
+just migrate-up
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 \
+OTEL_METRIC_EXPORT_INTERVAL=10000 \
+go run ./cmd/jobqd
+```
+
+Open [Job queue overview](http://127.0.0.1:3000/d/jobq-overview/job-queue-overview) in Grafana. The local setup allows anonymous viewing on loopback. Use [Prometheus](http://127.0.0.1:9091) for ad hoc queries. Grafana loads its data source and dashboard from `deploy/observability/grafana/` on startup.
+
+Run the [examples](../examples/README.md) in separate terminals. Submit several batches about 15 seconds apart. Rates and percentiles use five-minute windows and need at least two samples. A single batch may finish before the first scrape. Failure series appear only after a failure occurs.
+
+Prometheus scrapes the Collector every five seconds. The Collector also prints all signals to its debug log. Each `jobqd` has a unique `service.instance.id` by default. The dashboard sums per-instance rates and selects the freshest queue snapshot under 90 seconds old, assuming all replicas share one database. If overriding `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES`, keep it unique per replica.
+
+Stop monitoring services while leaving PostgreSQL running:
+
+```sh
+docker compose -f deploy/docker-compose.yml --profile observability stop grafana prometheus otel-collector
+```
+
 ## Job lifecycle logs
 
 `JOBQD_LOG_LEVEL` controls stderr and OTLP logs (default `info`). To see routine events locally, start `JOBQD_LOG_LEVEL=debug APP_ENV=development go run ./cmd/jobqd` and run the [examples](../examples/README.md). Follow one `job_id` across RPCs. Each exported record also carries the trace and span IDs of its own RPC.
@@ -54,6 +78,27 @@ Run the [examples](../examples/README.md) once on an idle server. After the remi
 `jobq.queue.wait.duration` is a histogram in seconds. PostgreSQL measures each claim from the latest of creation, scheduled run time, and previous lease expiry. This excludes intentional delays and time owned by another worker.
 
 Counters track transitions observed by each server process. They reset on restart and can miss a committed transition if the database response is lost. Use PostgreSQL for current queue depth. Job IDs, queue names, and job types are excluded from metric labels to bound the number of time series.
+
+## Queue gauges
+
+With telemetry enabled, each `jobqd` reads all queues in one PostgreSQL query at startup and every 15 seconds. The query has a five-second timeout. OpenTelemetry reads the cached snapshot independently of the refresh interval.
+
+| Gauge | Value at refresh |
+| --- | --- |
+| `jobq.queue.depth` | All queued jobs, including scheduled jobs |
+| `jobq.queue.ready` | Due jobs and expired leases with attempts remaining |
+| `jobq.queue.scheduled` | Queued jobs with a future run time |
+| `jobq.queue.running` | Jobs with active leases |
+| `jobq.queue.expired` | All expired leases awaiting recovery or cleanup |
+| `jobq.queue.failed` | Jobs currently in the failed state |
+| `jobq.queue.oldest_ready.age` | Seconds since the oldest ready attempt became eligible, or zero if none |
+| `jobq.queue.snapshot.age` | Seconds since the last successful refresh, measured at export |
+
+These counts overlap. A reclaimable job contributes to both `expired` and `ready`. A final expired attempt contributes only to `expired` until dequeue marks it failed.
+
+No gauges appear before the first successful query. Later failures preserve the previous snapshot, including the sampled oldest age. Check `snapshot.age` for stale data. Each replica runs its own aggregate query, so monitor query cost as the table grows.
+
+To try this locally, run the example producer with the worker stopped. After the scheduled reminder becomes eligible, the next snapshot should show three more ready jobs. Start the worker and watch the count fall after the next refresh and export.
 
 ## Follow a request into PostgreSQL
 

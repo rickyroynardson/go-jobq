@@ -1,0 +1,114 @@
+{
+  "uid": "jobq-overview",
+  "title": "Job queue overview",
+  "description": "Shared PostgreSQL queue state and per-process jobqd activity. Assumes one database per stack.",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "title": "Ready now", "type": "stat",
+      "description": "Due jobs and reclaimable leases. State panels use the freshest replica snapshot, up to 90 seconds old.",
+      "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [{"refId": "A", "expr": "max(jobq_queue_ready and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "blue"}}, "overrides": []},
+      "options": {"textMode": "value", "graphMode": "none"}
+    },
+    {
+      "id": 2, "title": "Running", "type": "stat",
+      "gridPos": {"x": 4, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [{"refId": "A", "expr": "max(jobq_queue_running and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "instant": true, "range": false}],
+      "options": {"textMode": "value", "graphMode": "none"}
+    },
+    {
+      "id": 3, "title": "Failed jobs", "type": "stat",
+      "gridPos": {"x": 8, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [{"refId": "A", "expr": "max(jobq_queue_failed and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "options": {"textMode": "value", "graphMode": "none"}
+    },
+    {
+      "id": 4, "title": "Expired leases", "type": "stat",
+      "gridPos": {"x": 12, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [{"refId": "A", "expr": "max(jobq_queue_expired and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}]}}, "overrides": []},
+      "options": {"textMode": "value", "graphMode": "none"}
+    },
+    {
+      "id": 5, "title": "Oldest ready", "type": "stat",
+      "gridPos": {"x": 16, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [{"refId": "A", "expr": "max(jobq_queue_oldest_ready_age_seconds and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "options": {"textMode": "value", "graphMode": "none"}
+    },
+    {
+      "id": 6, "title": "Snapshot age", "type": "stat",
+      "gridPos": {"x": 20, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [{"refId": "A", "expr": "min(jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds))", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"unit": "s", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 40}, {"color": "red", "value": 90}]}}, "overrides": []},
+      "options": {"textMode": "value", "graphMode": "none"}
+    },
+    {
+      "id": 7, "title": "Queue backlog", "type": "timeseries",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "max(jobq_queue_depth and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "legendFormat": "Queued"},
+        {"refId": "B", "expr": "max(jobq_queue_scheduled and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "legendFormat": "Scheduled"},
+        {"refId": "C", "expr": "max(jobq_queue_ready and on(instance) bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90))", "legendFormat": "Ready"}
+      ]
+    },
+    {
+      "id": 8, "title": "Job throughput", "type": "timeseries",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "sum(rate(jobq_jobs_enqueued_total[5m]))", "legendFormat": "Enqueued"},
+        {"refId": "B", "expr": "sum(rate(jobq_jobs_claimed_total[5m]))", "legendFormat": "Claimed"},
+        {"refId": "C", "expr": "sum(rate(jobq_jobs_succeeded_total[5m]))", "legendFormat": "Succeeded"}
+      ]
+    },
+    {
+      "id": 9, "title": "Retries, failures and lost claims", "type": "timeseries",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "sum(rate(jobq_jobs_retried_total[5m]))", "legendFormat": "Retries scheduled"},
+        {"refId": "B", "expr": "sum(rate(jobq_jobs_failed_total[5m]))", "legendFormat": "Failed"},
+        {"refId": "C", "expr": "sum by (operation) (rate(jobq_claims_lost_total[5m]))", "legendFormat": "Lost: {{operation}}"}
+      ]
+    },
+    {
+      "id": 10, "title": "Queue wait per attempt", "type": "timeseries",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.50, sum by (le) (rate(jobq_queue_wait_duration_seconds_bucket[5m])))", "legendFormat": "P50"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(jobq_queue_wait_duration_seconds_bucket[5m])))", "legendFormat": "P95"}
+      ]
+    },
+    {
+      "id": 11, "title": "gRPC latency · P95", "type": "timeseries",
+      "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, rpc_method) (rate(rpc_server_call_duration_seconds_bucket{rpc_method=~\"jobq.v1.JobQueueService/.*\"}[5m])))", "legendFormat": "{{rpc_method}}"}]
+    },
+    {
+      "id": 12, "title": "PostgreSQL latency · P95", "type": "timeseries",
+      "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, pgx_operation_type) (rate(db_client_operation_duration_seconds_bucket{pgx_operation_type=~\"acquire|query\"}[5m])))", "legendFormat": "{{pgx_operation_type}}"}]
+    }
+  ]
+}
