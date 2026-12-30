@@ -31,9 +31,12 @@ func (f *fakeJobs) Enqueue(context.Context, dto.EnqueueParams) (dto.Job, error) 
 	return f.claim.Job, f.err
 }
 
-func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (dto.Claim, error) {
+func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (dto.DequeueResult, error) {
 	f.lease = lease
-	return f.claim, f.err
+	if f.claim.Job.ID == "" {
+		return dto.DequeueResult{}, f.err
+	}
+	return dto.DequeueResult{Claim: &f.claim}, f.err
 }
 
 func (f *fakeJobs) Ack(context.Context, dto.ClaimParams) error {
@@ -102,7 +105,7 @@ func TestLifecycleLogs(t *testing.T) {
 	if _, err := s.Heartbeat(ctx, &jobqv1.HeartbeatRequest{JobId: id, ClaimToken: token}); err != nil {
 		t.Fatal(err)
 	}
-	jobs.err = repository.ErrNoJob
+	jobs.claim = dto.Claim{}
 	if _, err := s.Dequeue(ctx, &jobqv1.DequeueRequest{}); err != nil || buf.Len() != 0 {
 		t.Fatalf("expected silent heartbeat and empty poll: %v, %s", err, &buf)
 	}
@@ -199,7 +202,7 @@ func TestDequeueRejectsInvalidRequests(t *testing.T) {
 }
 
 func TestDequeueEmpty(t *testing.T) {
-	jobs := &fakeJobs{err: repository.ErrNoJob}
+	jobs := &fakeJobs{}
 	s := New(jobs, 45*time.Second)
 	for seconds, want := range map[int32]time.Duration{0: 45 * time.Second, 3: 3 * time.Second} {
 		resp, err := s.Dequeue(t.Context(), &jobqv1.DequeueRequest{LeaseSeconds: seconds})

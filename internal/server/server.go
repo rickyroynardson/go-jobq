@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -20,7 +23,7 @@ import (
 // JobRepository defines the job operations used by the gRPC handlers.
 type JobRepository interface {
 	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error)
-	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Claim, error)
+	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.DequeueResult, error)
 	Ack(ctx context.Context, p dto.ClaimParams) error
 	Nack(ctx context.Context, p dto.NackParams) (dto.NackResult, error)
 	Heartbeat(ctx context.Context, claim dto.ClaimParams, lease time.Duration) (time.Time, error)
@@ -31,10 +34,11 @@ type Server struct {
 
 	jobs         JobRepository
 	defaultLease time.Duration
+	metrics      jobMetrics
 }
 
 func New(jobs JobRepository, defaultLease time.Duration) *Server {
-	return &Server{jobs: jobs, defaultLease: defaultLease}
+	return &Server{jobs: jobs, defaultLease: defaultLease, metrics: newJobMetrics(otel.Meter("jobqd"))}
 }
 
 // Enqueue inserts a new job and returns it.
@@ -49,6 +53,7 @@ func (s *Server) Enqueue(ctx context.Context, req *jobqv1.EnqueueRequest) (*jobq
 		return nil, rpcError(ctx, "enqueue", err)
 	}
 
+	s.metrics.enqueued.Add(ctx, 1)
 	slog.DebugContext(ctx, "job enqueued", "job_id", job.ID, "queue", job.Queue,
 		"job_type", job.Type, "run_at", job.RunAt, "max_attempts", job.MaxAttempts)
 	pb, err := toProtoJob(job)
@@ -67,14 +72,20 @@ func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobq
 	}
 
 	lease := dto.LeaseDuration(params.LeaseSeconds, s.defaultLease)
-	claim, err := s.jobs.Dequeue(ctx, params.Queues, lease)
-	if errors.Is(err, repository.ErrNoJob) {
-		return &jobqv1.DequeueResponse{}, nil
-	}
+	result, err := s.jobs.Dequeue(ctx, params.Queues, lease)
 	if err != nil {
 		return nil, rpcError(ctx, "dequeue", err)
 	}
+	if result.ExpiredFinalAttempts > 0 {
+		s.metrics.failed.Add(ctx, result.ExpiredFinalAttempts)
+	}
+	claim := result.Claim
+	if claim == nil {
+		return &jobqv1.DequeueResponse{}, nil
+	}
 
+	s.metrics.claimed.Add(ctx, 1)
+	s.metrics.wait.Record(ctx, claim.Job.UpdatedAt.Sub(claim.ReadyAt).Seconds())
 	slog.DebugContext(ctx, "job claimed", "job_id", claim.Job.ID, "queue", claim.Job.Queue,
 		"job_type", claim.Job.Type, "attempt", claim.Job.Attempts, "max_attempts", claim.Job.MaxAttempts,
 		"lease_expires_at", claim.LeaseExpiresAt)
@@ -96,8 +107,9 @@ func (s *Server) Ack(ctx context.Context, req *jobqv1.AckRequest) (*jobqv1.AckRe
 	}
 	err = s.jobs.Ack(ctx, params)
 	if err != nil {
-		return nil, claimError(ctx, "ack", params.JobID, err)
+		return nil, s.claimError(ctx, "ack", params.JobID, err)
 	}
+	s.metrics.succeeded.Add(ctx, 1)
 	slog.DebugContext(ctx, "job acknowledged", "job_id", params.JobID)
 	return &jobqv1.AckResponse{}, nil
 }
@@ -109,14 +121,16 @@ func (s *Server) Nack(ctx context.Context, req *jobqv1.NackRequest) (*jobqv1.Nac
 	}
 	result, err := s.jobs.Nack(ctx, params)
 	if err != nil {
-		return nil, claimError(ctx, "nack", params.JobID, err)
+		return nil, s.claimError(ctx, "nack", params.JobID, err)
 	}
 	resp := &jobqv1.NackResponse{State: toProtoState(result.State)}
 	if result.NextRunAt != nil {
+		s.metrics.retried.Add(ctx, 1)
 		resp.NextRunAt = timestamppb.New(*result.NextRunAt)
 		slog.WarnContext(ctx, "job retry scheduled", "job_id", params.JobID,
 			"attempt", result.Attempts, "max_attempts", result.MaxAttempts, "next_run_at", *result.NextRunAt)
 	} else if result.State == "failed" {
+		s.metrics.failed.Add(ctx, 1)
 		slog.ErrorContext(ctx, "job attempts exhausted", "job_id", params.JobID,
 			"attempt", result.Attempts, "max_attempts", result.MaxAttempts)
 	}
@@ -131,13 +145,15 @@ func (s *Server) Heartbeat(ctx context.Context, req *jobqv1.HeartbeatRequest) (*
 	lease := dto.LeaseDuration(params.LeaseSeconds, s.defaultLease)
 	deadline, err := s.jobs.Heartbeat(ctx, params.ClaimParams, lease)
 	if err != nil {
-		return nil, claimError(ctx, "heartbeat", params.JobID, err)
+		return nil, s.claimError(ctx, "heartbeat", params.JobID, err)
 	}
+	s.metrics.renewed.Add(ctx, 1)
 	return &jobqv1.HeartbeatResponse{LeaseExpiresAt: timestamppb.New(deadline)}, nil
 }
 
-func claimError(ctx context.Context, op, jobID string, err error) error {
+func (s *Server) claimError(ctx context.Context, op, jobID string, err error) error {
 	if errors.Is(err, repository.ErrClaimLost) {
+		s.metrics.lost.Add(ctx, 1, metric.WithAttributes(attribute.String("operation", op)))
 		slog.WarnContext(ctx, "job claim lost", "job_id", jobID, "operation", op)
 		return status.Error(codes.FailedPrecondition, "claim is no longer active")
 	}

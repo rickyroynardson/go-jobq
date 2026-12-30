@@ -37,6 +37,24 @@ Look for the `jobqd.startup` span, the `jobqd.starts` counter, and the `jobqd: l
 
 Stop just the Collector with `docker compose -f deploy/docker-compose.yml --profile observability stop otel-collector`.
 
+## Job metrics
+
+Run the [examples](../examples/README.md) once on an idle server. After the reminder succeeds, expect three new enqueues, four claims, one retry, and three successes. Check the Collector after the next metric export. Instruments may be absent until their first measurement.
+
+| Counter | Counts |
+| --- | --- |
+| `jobq.jobs.enqueued` | Accepted jobs, including scheduled jobs |
+| `jobq.jobs.claimed` | Attempts, including retries and crash recovery |
+| `jobq.jobs.succeeded` | Successful Acks |
+| `jobq.jobs.retried` | Retries scheduled by Nack |
+| `jobq.jobs.failed` | Final Nacks and expired final attempts when cleaned up by dequeue |
+| `jobq.heartbeats` | Successful lease renewals |
+| `jobq.claims.lost` | Rejected ownership operations, grouped by `operation` (`ack`, `nack`, `heartbeat`) |
+
+`jobq.queue.wait.duration` is a histogram in seconds. PostgreSQL measures each claim from the latest of creation, scheduled run time, and previous lease expiry. This excludes intentional delays and time owned by another worker.
+
+Counters track transitions observed by each server process. They reset on restart and can miss a committed transition if the database response is lost. Use PostgreSQL for current queue depth. Job IDs, queue names, and job types are excluded from metric labels to bound the number of time series.
+
 ## Follow a request into PostgreSQL
 
 Restart `jobqd` with telemetry enabled and run `go run ./examples/producer` against a development database. In the Collector output, find `jobq.v1.JobQueueService/Enqueue` and an `INSERT` span with the same trace ID. The query's parent ID matches the RPC's span ID.

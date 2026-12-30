@@ -23,6 +23,12 @@ type Claim struct {
 	Job            Job
 	Token          string
 	LeaseExpiresAt time.Time
+	ReadyAt        time.Time // Eligibility for this attempt, before the lease was replaced.
+}
+
+type DequeueResult struct {
+	Claim                *Claim // Nil when no job was available.
+	ExpiredFinalAttempts int64
 }
 
 type EnqueueParams struct {

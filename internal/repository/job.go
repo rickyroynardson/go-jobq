@@ -12,7 +12,6 @@ import (
 	"github.com/rickyroynardson/go-jobq/internal/dto"
 )
 
-var ErrNoJob = errors.New("repository: no job ready")
 var ErrClaimLost = errors.New("repository: claim is no longer active")
 
 type JobRepository struct {
@@ -50,9 +49,8 @@ func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.J
 
 // Dequeue atomically claims the next ready job, marks it running and
 // sets a lease expiring after lease. Queues limits the claim to the given
-// queues; an empty slice matches any queue. It returns ErrNoJob when
-// nothing is ready.
-func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.Claim, error) {
+// queues; an empty slice matches any queue.
+func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.DequeueResult, error) {
 	if queues == nil {
 		queues = []string{}
 	}
@@ -73,8 +71,9 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 			SET state = 'failed', claim_token = NULL, lease_expires_at = NULL,
 				updated_at = now()
 			FROM exhausted WHERE jobs.id = exhausted.id
+			RETURNING 1
 		), candidate AS (
-			SELECT id
+			SELECT id, GREATEST(created_at, run_at, lease_expires_at) AS ready_at
 			FROM jobs
 			WHERE (
 					(state = 'queued' AND run_at <= now())
@@ -85,27 +84,41 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 			ORDER BY run_at, created_at, id
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1
+		), claimed AS (
+			UPDATE jobs
+			SET state = 'running',
+				attempts = attempts + 1,
+				claim_token = gen_random_uuid(),
+				lease_expires_at = now() + make_interval(secs => $2::double precision),
+				updated_at = now()
+			FROM candidate
+			WHERE jobs.id = candidate.id
+			RETURNING ` + jobColumns + `, jobs.claim_token::text, jobs.lease_expires_at, candidate.ready_at
 		)
-		UPDATE jobs
-		SET state = 'running',
-			attempts = attempts + 1,
-			claim_token = gen_random_uuid(),
-			lease_expires_at = now() + make_interval(secs => $2::double precision),
-			updated_at = now()
-		FROM candidate
-		WHERE jobs.id = candidate.id
-		RETURNING ` + jobColumns + `, jobs.claim_token::text, jobs.lease_expires_at`
+		SELECT summary.expired, claimed.*
+		FROM (SELECT count(*) AS expired FROM cleanup) summary
+		LEFT JOIN claimed ON true`
 
-	var claim dto.Claim
-	fields := append(jobFields(&claim.Job), &claim.Token, &claim.LeaseExpiresAt)
-	err := r.pool.QueryRow(ctx, q, queues, lease.Seconds()).Scan(fields...)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return dto.Claim{}, ErrNoJob
-	}
+	rows, err := r.pool.Query(ctx, q, queues, lease.Seconds())
 	if err != nil {
-		return dto.Claim{}, fmt.Errorf("repository: dequeue: %w", err)
+		return dto.DequeueResult{}, fmt.Errorf("repository: dequeue: %w", err)
 	}
-	return claim, nil
+	return pgx.CollectExactlyOneRow(rows, scanDequeue)
+}
+
+func scanDequeue(row pgx.CollectableRow) (dto.DequeueResult, error) {
+	var result dto.DequeueResult
+	// A NULL job ID means cleanup ran without a claim. pgx skips nil destinations.
+	fields := make([]any, len(row.RawValues()))
+	fields[0] = &result.ExpiredFinalAttempts
+	if row.RawValues()[1] != nil {
+		c := &dto.Claim{}
+		result.Claim = c
+		fields = append(fields[:1], jobFields(&c.Job)...)
+		fields = append(fields, &c.Token, &c.LeaseExpiresAt, &c.ReadyAt)
+	}
+	err := row.Scan(fields...)
+	return result, err
 }
 
 // Heartbeat checks expiry after taking the row lock, since a competing
