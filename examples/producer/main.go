@@ -8,9 +8,7 @@ import (
 	"log"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-
+	"github.com/rickyroynardson/go-jobq/examples/internal/tracing"
 	"github.com/rickyroynardson/go-jobq/producer"
 	jobqv1 "github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1"
 )
@@ -24,11 +22,11 @@ func main() {
 }
 
 func run(addr string) error {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, closeAll, err := tracing.Connect(addr, "jobq-producer")
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer closeAll()
 	p := producer.New(jobqv1.NewJobQueueServiceClient(conn))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

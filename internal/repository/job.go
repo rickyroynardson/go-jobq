@@ -34,13 +34,13 @@ func jobFields(j *dto.Job) []any {
 // Enqueue inserts a job and returns the stored row.
 func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error) {
 	const q = `
-		INSERT INTO jobs (queue, type, payload, run_at, max_attempts)
-		VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()), $5)
+		INSERT INTO jobs (queue, type, payload, run_at, max_attempts, enqueue_traceparent)
+		VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()), $5, NULLIF($6, ''))
 		RETURNING ` + jobColumns
 
 	p = p.WithDefaults()
 	var j dto.Job
-	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt, p.MaxAttempts).Scan(jobFields(&j)...)
+	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt, p.MaxAttempts, p.EnqueueTraceparent).Scan(jobFields(&j)...)
 	if err != nil {
 		return dto.Job{}, fmt.Errorf("repository: enqueue: %w", err)
 	}
@@ -93,7 +93,8 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 				updated_at = now()
 			FROM candidate
 			WHERE jobs.id = candidate.id
-			RETURNING ` + jobColumns + `, jobs.claim_token::text, jobs.lease_expires_at, candidate.ready_at
+			RETURNING ` + jobColumns + `, jobs.claim_token::text, jobs.lease_expires_at, candidate.ready_at,
+				COALESCE(jobs.enqueue_traceparent, '')
 		)
 		SELECT summary.expired, claimed.*
 		FROM (SELECT count(*) AS expired FROM cleanup) summary
@@ -115,7 +116,7 @@ func scanDequeue(row pgx.CollectableRow) (dto.DequeueResult, error) {
 		c := &dto.Claim{}
 		result.Claim = c
 		fields = append(fields[:1], jobFields(&c.Job)...)
-		fields = append(fields, &c.Token, &c.LeaseExpiresAt, &c.ReadyAt)
+		fields = append(fields, &c.Token, &c.LeaseExpiresAt, &c.ReadyAt, &c.EnqueueTraceparent)
 	}
 	err := row.Scan(fields...)
 	return result, err

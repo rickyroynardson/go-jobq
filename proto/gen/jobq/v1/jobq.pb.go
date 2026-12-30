@@ -388,8 +388,10 @@ type DequeueResponse struct {
 	// Unique to this delivery. Reclaiming a job replaces its token.
 	ClaimToken     string                 `protobuf:"bytes,2,opt,name=claim_token,json=claimToken,proto3" json:"claim_token,omitempty"`
 	LeaseExpiresAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=lease_expires_at,json=leaseExpiresAt,proto3" json:"lease_expires_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Optional W3C traceparent of the original Enqueue RPC. Link only.
+	EnqueueTraceparent string `protobuf:"bytes,4,opt,name=enqueue_traceparent,json=enqueueTraceparent,proto3" json:"enqueue_traceparent,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *DequeueResponse) Reset() {
@@ -441,6 +443,13 @@ func (x *DequeueResponse) GetLeaseExpiresAt() *timestamppb.Timestamp {
 		return x.LeaseExpiresAt
 	}
 	return nil
+}
+
+func (x *DequeueResponse) GetEnqueueTraceparent() string {
+	if x != nil {
+		return x.EnqueueTraceparent
+	}
+	return ""
 }
 
 type AckRequest struct {
@@ -783,12 +792,13 @@ const file_jobq_v1_jobq_proto_rawDesc = "" +
 	"\x03job\x18\x01 \x01(\v2\f.jobq.v1.JobR\x03job\"M\n" +
 	"\x0eDequeueRequest\x12\x16\n" +
 	"\x06queues\x18\x01 \x03(\tR\x06queues\x12#\n" +
-	"\rlease_seconds\x18\x02 \x01(\x05R\fleaseSeconds\"\x98\x01\n" +
+	"\rlease_seconds\x18\x02 \x01(\x05R\fleaseSeconds\"\xc9\x01\n" +
 	"\x0fDequeueResponse\x12\x1e\n" +
 	"\x03job\x18\x01 \x01(\v2\f.jobq.v1.JobR\x03job\x12\x1f\n" +
 	"\vclaim_token\x18\x02 \x01(\tR\n" +
 	"claimToken\x12D\n" +
-	"\x10lease_expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x0eleaseExpiresAt\"D\n" +
+	"\x10lease_expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x0eleaseExpiresAt\x12/\n" +
+	"\x13enqueue_traceparent\x18\x04 \x01(\tR\x12enqueueTraceparent\"D\n" +
 	"\n" +
 	"AckRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1f\n" +

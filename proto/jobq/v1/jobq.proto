@@ -65,6 +65,8 @@ message DequeueResponse {
   // Unique to this delivery. Reclaiming a job replaces its token.
   string claim_token = 2;
   google.protobuf.Timestamp lease_expires_at = 3;
+  // Optional W3C traceparent of the original Enqueue RPC. Link only.
+  string enqueue_traceparent = 4;
 }
 
 message AckRequest {

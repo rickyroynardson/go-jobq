@@ -11,9 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-
+	"github.com/rickyroynardson/go-jobq/examples/internal/tracing"
 	jobqv1 "github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1"
 	"github.com/rickyroynardson/go-jobq/worker"
 )
@@ -29,11 +27,11 @@ func main() {
 func run(addr string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, closeAll, err := tracing.Connect(addr, "jobq-worker")
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer closeAll()
 
 	w := worker.New(jobqv1.NewJobQueueServiceClient(conn), worker.Config{
 		Queues:      []string{"demo"},

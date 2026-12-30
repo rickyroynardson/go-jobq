@@ -18,13 +18,13 @@
   },
   "panels": [
     {
-      "id": 1, "type": "table", "title": "RPCs · select a trace ID to view its spans",
+      "id": 1, "type": "table", "title": "Jobs and RPCs · select a trace ID to view its spans",
       "gridPos": {"x": 0, "y": 0, "w": 24, "h": 9},
       "datasource": {"type": "tempo", "uid": "jobq-tempo"},
       "targets": [
         {
           "refId": "A", "queryType": "traceql", "tableType": "traces", "limit": 100,
-          "query": "{ span:kind = server && name =~ \"jobq[.]v1[.]JobQueueService/.*\" }"
+          "query": "{ name = \"jobq.publish\" || name = \"jobq.process\" || (span:kind = server && name =~ \"jobq[.]v1[.]JobQueueService/.*\") }"
         }
       ],
       "fieldConfig": {

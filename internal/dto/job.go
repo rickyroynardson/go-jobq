@@ -20,10 +20,11 @@ type Job struct {
 }
 
 type Claim struct {
-	Job            Job
-	Token          string
-	LeaseExpiresAt time.Time
-	ReadyAt        time.Time // Eligibility for this attempt, before the lease was replaced.
+	EnqueueTraceparent string
+	Job                Job
+	Token              string
+	LeaseExpiresAt     time.Time
+	ReadyAt            time.Time // Eligibility for this attempt, before the lease was replaced.
 }
 
 type DequeueResult struct {
@@ -32,11 +33,12 @@ type DequeueResult struct {
 }
 
 type EnqueueParams struct {
-	Queue       string `json:"queue" validate:"omitempty,jobname"`
-	Type        string `json:"type" validate:"required,jobname"`
-	Payload     []byte
-	RunAt       *time.Time // nil uses the database clock
-	MaxAttempts int32      `json:"max_attempts" validate:"gte=0"`
+	EnqueueTraceparent string `json:"-"`
+	Queue              string `json:"queue" validate:"omitempty,jobname"`
+	Type               string `json:"type" validate:"required,jobname"`
+	Payload            []byte
+	RunAt              *time.Time // nil uses the database clock
+	MaxAttempts        int32      `json:"max_attempts" validate:"gte=0"`
 }
 
 type DequeueParams struct {

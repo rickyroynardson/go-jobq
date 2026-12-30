@@ -10,8 +10,12 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	api "go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -27,17 +31,22 @@ func TestWorkerGRPC(t *testing.T) {
 	tp := trace.NewTracerProvider(trace.WithSpanProcessor(recorder), trace.WithSampler(trace.AlwaysSample()))
 	t.Cleanup(func() { tp.Shutdown(context.Background()) })
 	pool := newTestPoolWithTracer(t, observability.PostgresTracer(tp))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	rpcOpts := []otelgrpc.Option{otelgrpc.WithTracerProvider(tp), otelgrpc.WithPropagators(propagation.TraceContext{})}
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(tp))))
+	srv := grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler(rpcOpts...)))
 	jobqv1.RegisterJobQueueServiceServer(srv, New(repository.NewJobRepository(pool), time.Minute))
 	go srv.Serve(lis)
 	defer srv.Stop()
 
 	renewed := make(chan struct{}, 1)
 	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler(rpcOpts...)),
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			err := invoke(ctx, method, req, reply, cc, opts...)
 			if method == jobqv1.JobQueueService_Heartbeat_FullMethodName && err == nil {
@@ -58,13 +67,13 @@ func TestWorkerGRPC(t *testing.T) {
 	p := producer.New(client)
 	for _, typ := range []string{"success", "failure"} {
 		job, err := p.Enqueue(ctx, producer.Job{
-			Type: typ, Queue: "demo", MaxAttempts: 1,
+			Type: typ, Queue: "demo", MaxAttempts: 2,
 			Payload: map[string]any{"user_id": "private-user-id"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if job.Id == "" || job.MaxAttempts != 1 || job.State != jobqv1.JobState_JOB_STATE_QUEUED {
+		if job.Id == "" || job.MaxAttempts != 2 || job.State != jobqv1.JobState_JOB_STATE_QUEUED {
 			t.Fatalf("unexpected stored job: %v", job)
 		}
 	}
@@ -72,7 +81,7 @@ func TestWorkerGRPC(t *testing.T) {
 	processed := 0
 	finish := func() {
 		processed++
-		if processed == 2 {
+		if processed == 3 {
 			cancel()
 		}
 	}
@@ -97,15 +106,15 @@ func TestWorkerGRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = w.Run(ctx)
-	if err != nil || processed != 2 {
+	if err != nil || processed != 3 {
 		t.Fatalf("processed %d jobs: %v", processed, err)
 	}
 	var completed int
-	err = pool.QueryRow(t.Context(), `SELECT count(*) FROM jobs WHERE attempts = 1 AND
-		((type = 'success' AND state = 'succeeded') OR
-		 (type = 'failure' AND state = 'failed' AND last_error = 'test failure'))`).Scan(&completed)
+	err = pool.QueryRow(t.Context(), `SELECT count(*) FROM jobs WHERE enqueue_traceparent IS NOT NULL AND
+		((type = 'success' AND state = 'succeeded' AND attempts = 1) OR
+		 (type = 'failure' AND state = 'failed' AND attempts = 2 AND last_error = 'test failure'))`).Scan(&completed)
 	if err != nil || completed != 2 {
-		t.Fatalf("expected one Ack and one Nack, got %d completed: %v", completed, err)
+		t.Fatalf("expected one success and one exhausted retry, got %d completed: %v", completed, err)
 	}
 
 	// Force a PostgreSQL error that would normally echo the parameter.
@@ -114,6 +123,70 @@ func TestWorkerGRPC(t *testing.T) {
 	}
 	srv.GracefulStop()
 	checkJobSpans(t, recorder.Ended())
+	checkAttemptLinks(t, recorder.Ended())
+}
+
+func checkAttemptLinks(t *testing.T, spans []trace.ReadOnlySpan) {
+	t.Helper()
+	byID := make(map[api.SpanID]trace.ReadOnlySpan)
+	for _, s := range spans {
+		byID[s.SpanContext().SpanID()] = s
+	}
+	jobID := func(s trace.ReadOnlySpan) string {
+		for _, a := range s.Attributes() {
+			if a.Key == "jobq.job.id" {
+				return a.Value.AsString()
+			}
+		}
+		return ""
+	}
+	attempts := make(map[api.TraceID]bool)
+	origins := make(map[api.SpanID]int)
+	for _, s := range spans {
+		if s.Name() != "jobq.process" {
+			continue
+		}
+		id := s.SpanContext().TraceID()
+		if s.Parent().IsValid() || attempts[id] || len(s.Links()) != 1 || s.SpanKind() != api.SpanKindConsumer {
+			t.Fatal("expected one independent consumer root per attempt with one link")
+		}
+		attempts[id] = true
+		link := s.Links()[0].SpanContext
+		origin := byID[link.SpanID()]
+		if origin == nil || !strings.HasSuffix(origin.Name(), "/Enqueue") || origin.SpanKind() != api.SpanKindServer ||
+			link.TraceID() == id || link.TraceID() != origin.SpanContext().TraceID() {
+			t.Fatal("attempt did not link to the original Enqueue server span")
+		}
+		origins[link.SpanID()]++
+		rpc := byID[origin.Parent().SpanID()]
+		if rpc == nil || rpc.SpanKind() != api.SpanKindClient {
+			t.Fatal("missing Enqueue client span")
+		}
+		publish := byID[rpc.Parent().SpanID()]
+		if publish == nil || publish.Name() != "jobq.publish" || jobID(s) == "" || jobID(publish) != jobID(s) {
+			t.Fatal("attempt linked to the wrong publish span")
+		}
+		var handler, ack, nack, heartbeat bool
+		for _, child := range spans {
+			if child.SpanContext().TraceID() != id {
+				continue
+			}
+			if child.Name() == "jobq.handle" && child.Parent().SpanID() == s.SpanContext().SpanID() {
+				handler = true
+			}
+			if child.SpanKind() == api.SpanKindServer {
+				ack = ack || strings.HasSuffix(child.Name(), "/Ack")
+				nack = nack || strings.HasSuffix(child.Name(), "/Nack")
+				heartbeat = heartbeat || strings.HasSuffix(child.Name(), "/Heartbeat")
+			}
+		}
+		if !handler || ack == nack || (ack && !heartbeat) || nack != (s.Status().Code == codes.Error) {
+			t.Fatal("missing handler, heartbeat, settlement or incorrect attempt status")
+		}
+	}
+	if len(attempts) != 3 || len(origins) != 2 {
+		t.Fatalf("got %d attempts with %d enqueue origins", len(attempts), len(origins))
+	}
 }
 
 func checkJobSpans(t *testing.T, spans []trace.ReadOnlySpan) {

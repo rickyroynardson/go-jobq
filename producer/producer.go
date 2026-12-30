@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -34,7 +38,15 @@ func New(client jobqv1.JobQueueServiceClient) *Producer {
 
 // Enqueue submits a job once and returns the stored job. If the response is
 // lost, the server may have accepted the job even though Enqueue returned an error.
-func (p *Producer) Enqueue(ctx context.Context, job Job) (*jobqv1.Job, error) {
+func (p *Producer) Enqueue(ctx context.Context, job Job) (_ *jobqv1.Job, err error) {
+	ctx, span := otel.Tracer("github.com/rickyroynardson/go-jobq/producer").Start(ctx, "jobq.publish",
+		trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "enqueue failed")
+		}
+		span.End()
+	}()
 	if p.client == nil {
 		return nil, errors.New("producer: client is required")
 	}
@@ -66,5 +78,6 @@ func (p *Producer) Enqueue(ctx context.Context, job Job) (*jobqv1.Job, error) {
 	if resp.GetJob() == nil {
 		return nil, errors.New("producer: missing job in enqueue response")
 	}
+	span.SetAttributes(attribute.String("jobq.job.id", resp.Job.Id))
 	return resp.Job, nil
 }

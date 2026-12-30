@@ -110,6 +110,36 @@ No gauges appear before the first successful query. Later failures preserve the 
 
 To try this locally, run the example producer with the worker stopped. After the scheduled reminder becomes eligible, the next snapshot should show three more ready jobs. Start the worker and watch the count fall after the next refresh and export.
 
+## Trace a job across retries
+
+With the observability stack running and migrations applied, run these commands in separate terminals:
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 go run ./cmd/jobqd
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 go run ./examples/worker
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 go run ./examples/producer
+```
+
+In [Grafana traces](http://127.0.0.1:3000/d/jobq-traces/job-queue-traces), inspect a `jobq.process` span. Match `jobq.job.id` to the reminder ID printed by the producer. Its two attempts have independent trace IDs and link to the same Enqueue server span. Use the linked trace ID in the dashboard's **Trace ID** field to inspect `jobq.publish` → gRPC Enqueue → PostgreSQL.
+
+Each attempt contains `jobq.handle`, any heartbeat calls, and Ack or Nack. A handler error marks the attempt failed even when Nack succeeds. Dequeue runs before processing and stays in its own polling trace.
+
+`jobqd` stores only the Enqueue span's W3C `traceparent` in `jobs.enqueue_traceparent`. Retries and lease recovery leave it unchanged. Baggage and `tracestate` are excluded. A missing or invalid value produces an unlinked attempt. Sampling is independent: a link can point to an unsampled or expired trace.
+
+### Using the SDKs in another application
+
+The caller owns the tracer provider, propagator, connection, and shutdown. Configure an OpenTelemetry tracer provider and W3C propagation, and instrument the caller's gRPC connection:
+
+```go
+otel.SetTextMapPropagator(propagation.TraceContext{})
+conn, err := grpc.NewClient(addr,
+    grpc.WithTransportCredentials(creds),
+    grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+)
+```
+
+Pass the request context to `Enqueue` and use the handler context for downstream work. Without client instrumentation, RPCs can start independent traces. See the [example setup](../examples/internal/tracing/tracing.go).
+
 ## Follow a request into PostgreSQL
 
 Run `go run ./examples/producer` against a development `jobqd` with telemetry enabled. Open [RPC traces](http://127.0.0.1:3000/d/jobq-traces/job-queue-traces) from the overview. Allow about a minute for batching and indexing. Select the trace ID of an `Enqueue` row, or paste the ID into **Trace ID** and press Enter. The waterfall should show `pool.acquire` and `INSERT` beneath the RPC.

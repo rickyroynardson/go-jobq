@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -48,6 +49,10 @@ func (s *Server) Enqueue(ctx context.Context, req *jobqv1.EnqueueRequest) (*jobq
 		return nil, err
 	}
 
+	// Persist only the enqueue span identity, never baggage or tracestate.
+	carrier := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(ctx, carrier)
+	params.EnqueueTraceparent = carrier.Get("traceparent")
 	job, err := s.jobs.Enqueue(ctx, params)
 	if err != nil {
 		return nil, rpcError(ctx, "enqueue", err)
@@ -94,9 +99,10 @@ func (s *Server) Dequeue(ctx context.Context, req *jobqv1.DequeueRequest) (*jobq
 		return nil, rpcError(ctx, "encode job", err)
 	}
 	return &jobqv1.DequeueResponse{
-		Job:            pb,
-		ClaimToken:     claim.Token,
-		LeaseExpiresAt: timestamppb.New(claim.LeaseExpiresAt),
+		EnqueueTraceparent: claim.EnqueueTraceparent,
+		Job:                pb,
+		ClaimToken:         claim.Token,
+		LeaseExpiresAt:     timestamppb.New(claim.LeaseExpiresAt),
 	}, nil
 }
 

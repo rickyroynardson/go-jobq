@@ -34,4 +34,6 @@ Match IDs in the producer and worker logs. The producer exits after submitting t
 
 Both examples accept `-addr host:port` (default `localhost:9090`). Use a dedicated development queue server: the worker processes any jobs on `demo`. Each producer run creates three new jobs.
 
+For [linked traces in Grafana](../docs/observability.md#trace-a-job-across-retries), start the observability profile and export `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317` in **all three terminals** before starting the commands. The example clients read the process environment directly.
+
 Press Ctrl+C in the worker terminal to drain active jobs, then stop `jobqd`. If you started PostgreSQL for this demo, run `docker compose -f deploy/docker-compose.yml down` to stop it and retain its volume.
