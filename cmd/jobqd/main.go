@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/reflection"
 
 	"github.com/rickyroynardson/go-jobq/internal/config"
+	"github.com/rickyroynardson/go-jobq/internal/dto"
 	"github.com/rickyroynardson/go-jobq/internal/observability"
 	"github.com/rickyroynardson/go-jobq/internal/repository"
 	"github.com/rickyroynardson/go-jobq/internal/server"
@@ -93,6 +94,12 @@ func run() error {
 		slog.Warn("jobqd: unauthenticated admin RPCs enabled", "addr", lis.Addr().String())
 	}
 	reflection.Register(grpcServer)
+
+	keep := dto.Retention{Succeeded: cfg.SucceededRetention, Failed: cfg.FailedRetention}
+	if keep.Succeeded > 0 || keep.Failed > 0 {
+		stopCleanup := startCleanup(ctx, keep, jobs.PruneJobs)
+		defer stopCleanup()
+	}
 
 	starts, err := otel.Meter("jobqd").Int64Counter("jobqd.starts")
 	if err != nil {

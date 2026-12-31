@@ -64,3 +64,7 @@ proto-fmt:
 [group('proto')]
 proto-breaking:
     buf breaking --against '.git#branch=main'
+
+# Run isolated k6 enqueue and drain phases against disposable PostgreSQL
+benchmark jobs="10000" vus="8":
+    bash benchmarks/run.sh {{quote(jobs)}} {{quote(vus)}}

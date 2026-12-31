@@ -8,6 +8,7 @@ We're building a persistent job queue for background work. An application can sc
 - Let multiple workers pull from named queues without claiming the same job during an active lease.
 - Recover work after a worker crashes and let workers acknowledge successful completion.
 - Inspect and manually retry [dead-letter jobs](dead-letters.md) through the optional admin service.
+- Bound storage with optional [retention periods](retention.md) for succeeded and failed jobs.
 
 ## Why this approach
 
@@ -19,4 +20,4 @@ We're building a persistent job queue for background work. An application can sc
 
 The [Go producer SDK](producer.md) submits immediate or scheduled jobs with optional [idempotency keys](producer.md#retrying-an-enqueue). The [Go worker SDK](worker.md) handles polling, heartbeats, acknowledgments, and graceful shutdown.
 
-See also: [Run the examples](../examples/README.md) · [OpenTelemetry](observability.md) · [Learning goals](learning-goals.md).
+See also: [Run the examples](../examples/README.md) · [OpenTelemetry](observability.md) · [Queue benchmark](benchmark.md) · [Learning goals](learning-goals.md).

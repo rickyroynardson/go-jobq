@@ -2,6 +2,8 @@
 
 Jobs in `failed` form the dead-letter queue. A final Nack moves a job there immediately. If the last worker crashes, [dequeue cleanup](retries.md) marks it failed after the lease expires.
 
+Failures stay available indefinitely unless [failed-job retention](retention.md) is enabled.
+
 The admin service is disabled by default. **It has no authentication** and shares the queue listener. For local development, start PostgreSQL, apply migrations, and bind `jobqd` to loopback:
 
 ```sh

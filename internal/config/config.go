@@ -26,6 +26,9 @@ type Config struct {
 	DefaultLease time.Duration
 	// ShutdownTimeout bounds how long a graceful shutdown may take.
 	ShutdownTimeout time.Duration
+	// Unset retention periods keep jobs in that state indefinitely.
+	SucceededRetention time.Duration
+	FailedRetention    time.Duration
 }
 
 func Load() (Config, error) {
@@ -70,7 +73,27 @@ func Load() (Config, error) {
 	}
 	cfg.ShutdownTimeout = timeout
 
+	cfg.SucceededRetention, err = retentionDuration("JOBQD_SUCCEEDED_RETENTION")
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.FailedRetention, err = retentionDuration("JOBQD_FAILED_RETENTION")
+	if err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
+}
+
+func retentionDuration(key string) (time.Duration, error) {
+	d, err := envDuration(key, 0)
+	if err != nil {
+		return 0, err
+	}
+	if d%time.Second != 0 {
+		return 0, fmt.Errorf("config: %s must be a whole number of seconds", key)
+	}
+	return d, nil
 }
 
 func isDevelopment(appEnv string) bool {

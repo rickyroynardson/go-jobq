@@ -18,6 +18,8 @@ var envKeys = []string{
 	"DATABASE_URL",
 	"JOBQD_DEFAULT_LEASE",
 	"JOBQD_SHUTDOWN_TIMEOUT",
+	"JOBQD_SUCCEEDED_RETENTION",
+	"JOBQD_FAILED_RETENTION",
 }
 
 // clearEnv unsets every config variable for the duration of the test.
@@ -39,6 +41,30 @@ func useEnvFile(t *testing.T, contents string) {
 		t.Fatalf("write .env: %v", err)
 	}
 	t.Chdir(dir)
+}
+
+func TestRetentionConfig(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load()
+	if err != nil || cfg.SucceededRetention != 0 || cfg.FailedRetention != 0 {
+		t.Fatalf("expected cleanup disabled by default: %v", err)
+	}
+	t.Setenv("JOBQD_SUCCEEDED_RETENTION", "168h")
+	cfg, err = Load()
+	if err != nil || cfg.SucceededRetention != 168*time.Hour || cfg.FailedRetention != 0 {
+		t.Fatalf("unexpected succeeded retention: %v", err)
+	}
+	t.Setenv("JOBQD_FAILED_RETENTION", "86400")
+	cfg, err = Load()
+	if err != nil || cfg.FailedRetention != 24*time.Hour {
+		t.Fatalf("unexpected failed retention: %v", err)
+	}
+	for _, raw := range []string{"0", "-1h", "500ms", "bad"} {
+		t.Setenv("JOBQD_FAILED_RETENTION", raw)
+		if _, err := Load(); err == nil {
+			t.Errorf("accepted retention %q", raw)
+		}
+	}
 }
 
 func TestAdminOptIn(t *testing.T) {
