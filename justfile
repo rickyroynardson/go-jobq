@@ -68,3 +68,7 @@ proto-breaking:
 # Run isolated k6 enqueue and drain phases against disposable PostgreSQL
 benchmark jobs="10000" vus="8":
     bash benchmarks/run.sh {{quote(jobs)}} {{quote(vus)}}
+
+# Run EXPLAIN ANALYZE in disposable PostgreSQL
+explain-dequeue:
+    JOBQ_EXPLAIN=1 go test -v -count=1 -run '^TestDequeuePlan$' ./internal/server

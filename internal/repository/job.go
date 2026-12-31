@@ -80,8 +80,11 @@ func (r *JobRepository) Dequeue(ctx context.Context, queues []string, lease time
 		), candidate AS (
 			SELECT id, GREATEST(created_at, run_at, lease_expires_at) AS ready_at
 			FROM jobs
-			WHERE (
-					(state = 'queued' AND run_at <= now())
+			-- Running jobs already passed run_at when claimed. Keeping this
+			-- bound common lets the ordered scan stop before future jobs.
+			WHERE run_at <= now()
+				AND (
+					state = 'queued'
 					OR (state = 'running' AND lease_expires_at <= now())
 				)
 				AND attempts < max_attempts

@@ -107,6 +107,33 @@ func TestRetries(t *testing.T) {
 		assertFailed(t, id)
 	})
 
+	t.Run("claim order across queued and expired jobs", func(t *testing.T) {
+		// The earliest job has an active lease. The next two tie on
+		// run_at and created_at, so UUID order decides which goes first.
+		_, err := pool.Exec(ctx, `
+			INSERT INTO jobs(id, queue, type, run_at, state, attempts, claim_token, lease_expires_at) VALUES
+			('00000000-0000-4000-8000-000000000003', $1, 'active', now() - interval '2 days',
+				'running', 1, gen_random_uuid(), now() + interval '1 hour'),
+			('00000000-0000-4000-8000-000000000002', $1, 'ready', now() - interval '1 day',
+				'queued', 0, NULL, NULL),
+			('00000000-0000-4000-8000-000000000001', $1, 'expired', now() - interval '1 day',
+				'running', 1, gen_random_uuid(), now() - interval '1 hour'),
+			('00000000-0000-4000-8000-000000000004', $1, 'future', now() + interval '1 day',
+				'queued', 0, NULL, NULL)`, t.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job := dequeue(t).Job; job.GetType() != "expired" || job.Attempts != 2 {
+			t.Fatalf("expected expired lease recovery, got %v", job)
+		}
+		if job := dequeue(t).Job; job.GetType() != "ready" || job.Attempts != 1 {
+			t.Fatalf("expected queued job, got %v", job)
+		}
+		if job := dequeue(t).Job; job != nil {
+			t.Fatalf("unexpected claim: %v", job)
+		}
+	})
+
 	t.Run("competing ack and nack", func(t *testing.T) {
 		id := enqueue(t, 1)
 		token := dequeue(t).ClaimToken

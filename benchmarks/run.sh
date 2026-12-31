@@ -30,6 +30,9 @@ for i in {1..60}; do
     sleep 0.5
 done
 goose -dir migrations postgres "postgres://postgres:bench@$addr/postgres?sslmode=disable" up
+if [[ ${WITHOUT_CLAIM_INDEX:-0} == 1 ]]; then
+    docker exec "$db" psql -X -U postgres -c 'DROP INDEX jobs_claim_order_idx'
+fi
 server=$(docker run -d --network "container:$db" -v "$tmp/jobqd:/jobqd:ro" \
     -e DATABASE_URL='postgres://postgres:bench@127.0.0.1/postgres?sslmode=disable' \
     "$image" /jobqd)
@@ -40,6 +43,9 @@ for i in {1..40}; do
 done
 
 for phase in enqueue drain; do
+    if [[ $phase == drain && ${ANALYZE_BACKLOG:-0} == 1 ]]; then
+        docker exec "$db" psql -X -U postgres -c 'ANALYZE jobs'
+    fi
     echo "$phase: $jobs jobs, $vus virtual users"
     load="jobq-k6-${db:0:12}"
     docker run --rm --name "$load" --network "container:$db" -v "$PWD/benchmarks:/bench:ro" \

@@ -4,6 +4,6 @@
 
 **Why:** The next worker can reclaim an abandoned job without waiting for a periodic sweep. We also avoid running and coordinating a background task across server replicas.
 
-**When to revisit:** Combining both groups with `OR` can require extra sorting. If benchmarks and `EXPLAIN ANALYZE` show this slows down dequeue, consider a lease reaper that requeues expired jobs in batches.
+**When to revisit:** An [ordered index](benchmark.md#dequeue-plans) lets PostgreSQL find a ready job without sorting the backlog. Active leases can still force it to skip many rows. Measure workloads with long-running jobs and frequent lease expirations before introducing a separate lease reaper.
 
 See [Dequeue SQL notes](dequeue-sql.md) for how the query works.
