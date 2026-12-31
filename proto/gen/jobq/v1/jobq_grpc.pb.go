@@ -271,3 +271,147 @@ var JobQueueService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "jobq/v1/jobq.proto",
 }
+
+const (
+	JobAdminService_ListFailedJobs_FullMethodName = "/jobq.v1.JobAdminService/ListFailedJobs"
+	JobAdminService_RetryFailedJob_FullMethodName = "/jobq.v1.JobAdminService/RetryFailedJob"
+)
+
+// JobAdminServiceClient is the client API for JobAdminService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Optional administrative API for trusted callers.
+type JobAdminServiceClient interface {
+	ListFailedJobs(ctx context.Context, in *ListFailedJobsRequest, opts ...grpc.CallOption) (*ListFailedJobsResponse, error)
+	RetryFailedJob(ctx context.Context, in *RetryFailedJobRequest, opts ...grpc.CallOption) (*RetryFailedJobResponse, error)
+}
+
+type jobAdminServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewJobAdminServiceClient(cc grpc.ClientConnInterface) JobAdminServiceClient {
+	return &jobAdminServiceClient{cc}
+}
+
+func (c *jobAdminServiceClient) ListFailedJobs(ctx context.Context, in *ListFailedJobsRequest, opts ...grpc.CallOption) (*ListFailedJobsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFailedJobsResponse)
+	err := c.cc.Invoke(ctx, JobAdminService_ListFailedJobs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *jobAdminServiceClient) RetryFailedJob(ctx context.Context, in *RetryFailedJobRequest, opts ...grpc.CallOption) (*RetryFailedJobResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RetryFailedJobResponse)
+	err := c.cc.Invoke(ctx, JobAdminService_RetryFailedJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// JobAdminServiceServer is the server API for JobAdminService service.
+// All implementations must embed UnimplementedJobAdminServiceServer
+// for forward compatibility.
+//
+// Optional administrative API for trusted callers.
+type JobAdminServiceServer interface {
+	ListFailedJobs(context.Context, *ListFailedJobsRequest) (*ListFailedJobsResponse, error)
+	RetryFailedJob(context.Context, *RetryFailedJobRequest) (*RetryFailedJobResponse, error)
+	mustEmbedUnimplementedJobAdminServiceServer()
+}
+
+// UnimplementedJobAdminServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedJobAdminServiceServer struct{}
+
+func (UnimplementedJobAdminServiceServer) ListFailedJobs(context.Context, *ListFailedJobsRequest) (*ListFailedJobsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFailedJobs not implemented")
+}
+func (UnimplementedJobAdminServiceServer) RetryFailedJob(context.Context, *RetryFailedJobRequest) (*RetryFailedJobResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RetryFailedJob not implemented")
+}
+func (UnimplementedJobAdminServiceServer) mustEmbedUnimplementedJobAdminServiceServer() {}
+func (UnimplementedJobAdminServiceServer) testEmbeddedByValue()                         {}
+
+// UnsafeJobAdminServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to JobAdminServiceServer will
+// result in compilation errors.
+type UnsafeJobAdminServiceServer interface {
+	mustEmbedUnimplementedJobAdminServiceServer()
+}
+
+func RegisterJobAdminServiceServer(s grpc.ServiceRegistrar, srv JobAdminServiceServer) {
+	// If the following call panics, it indicates UnimplementedJobAdminServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&JobAdminService_ServiceDesc, srv)
+}
+
+func _JobAdminService_ListFailedJobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFailedJobsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(JobAdminServiceServer).ListFailedJobs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: JobAdminService_ListFailedJobs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(JobAdminServiceServer).ListFailedJobs(ctx, req.(*ListFailedJobsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _JobAdminService_RetryFailedJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RetryFailedJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(JobAdminServiceServer).RetryFailedJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: JobAdminService_RetryFailedJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(JobAdminServiceServer).RetryFailedJob(ctx, req.(*RetryFailedJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// JobAdminService_ServiceDesc is the grpc.ServiceDesc for JobAdminService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var JobAdminService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "jobq.v1.JobAdminService",
+	HandlerType: (*JobAdminServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ListFailedJobs",
+			Handler:    _JobAdminService_ListFailedJobs_Handler,
+		},
+		{
+			MethodName: "RetryFailedJob",
+			Handler:    _JobAdminService_RetryFailedJob_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "jobq/v1/jobq.proto",
+}

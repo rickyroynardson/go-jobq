@@ -42,7 +42,7 @@ Loki indexes service and environment. IDs are structured metadata, so filter the
 
 | Level | Events |
 | --- | --- |
-| DEBUG | Enqueued, claimed, acknowledged |
+| DEBUG | Enqueued, deduplicated, claimed, acknowledged |
 | WARN | Retry scheduled with `next_run_at`, or lost claim with `operation` |
 | ERROR | Final Nack, unexpected repository or encoding failure |
 
@@ -77,7 +77,8 @@ Run the [examples](../examples/README.md) once on an idle server. After the remi
 
 | Counter | Counts |
 | --- | --- |
-| `jobq.jobs.enqueued` | Accepted jobs, including scheduled jobs |
+| `jobq.jobs.enqueued` | Newly created jobs, including scheduled jobs |
+| `jobq.jobs.deduplicated` | Enqueue requests that returned an existing job |
 | `jobq.jobs.claimed` | Attempts, including retries and crash recovery |
 | `jobq.jobs.succeeded` | Successful Acks |
 | `jobq.jobs.retried` | Retries scheduled by Nack |

@@ -20,11 +20,12 @@ import (
 
 // Job describes work to enqueue. Only Type is required.
 type Job struct {
-	Type        string
-	Queue       string    // Empty selects the server's default queue.
-	Payload     any       // A JSON object, such as a struct or map. Nil means {}.
-	RunAt       time.Time // Zero means immediately, using the server's clock.
-	MaxAttempts int32     // Includes the initial delivery. Zero uses the server default.
+	IdempotencyKey string // Optional. Reuse within a queue and type to retry the same submission.
+	Type           string
+	Queue          string    // Empty selects the server's default queue.
+	Payload        any       // A JSON object, such as a struct or map. Nil means {}.
+	RunAt          time.Time // Zero means immediately, using the server's clock.
+	MaxAttempts    int32     // Includes the initial delivery. Zero uses the server default.
 }
 
 type Producer struct {
@@ -50,11 +51,15 @@ func (p *Producer) Enqueue(ctx context.Context, job Job) (_ *jobqv1.Job, err err
 	if p.client == nil {
 		return nil, errors.New("producer: client is required")
 	}
-	params := dto.EnqueueParams{Type: job.Type, Queue: job.Queue, MaxAttempts: job.MaxAttempts}
+	params := dto.EnqueueParams{
+		Type: job.Type, Queue: job.Queue, MaxAttempts: job.MaxAttempts, IdempotencyKey: job.IdempotencyKey,
+	}
 	if err := params.Validate(); err != nil {
 		return nil, fmt.Errorf("producer: %w", err)
 	}
-	req := &jobqv1.EnqueueRequest{Type: job.Type, Queue: job.Queue, MaxAttempts: job.MaxAttempts}
+	req := &jobqv1.EnqueueRequest{
+		Type: job.Type, Queue: job.Queue, MaxAttempts: job.MaxAttempts, IdempotencyKey: job.IdempotencyKey,
+	}
 	if !job.RunAt.IsZero() {
 		req.RunAt = timestamppb.New(job.RunAt)
 		if err := req.RunAt.CheckValid(); err != nil {
@@ -78,6 +83,6 @@ func (p *Producer) Enqueue(ctx context.Context, job Job) (_ *jobqv1.Job, err err
 	if resp.GetJob() == nil {
 		return nil, errors.New("producer: missing job in enqueue response")
 	}
-	span.SetAttributes(attribute.String("jobq.job.id", resp.Job.Id))
+	span.SetAttributes(attribute.String("jobq.job.id", resp.Job.Id), attribute.Bool("jobq.deduplicated", resp.Deduplicated))
 	return resp.Job, nil
 }

@@ -23,7 +23,9 @@ func parseEnqueue(req *jobqv1.EnqueueRequest) (dto.EnqueueParams, error) {
 		return dto.EnqueueParams{}, status.Error(codes.InvalidArgument, "request is required")
 	}
 
-	params := dto.EnqueueParams{Queue: req.Queue, Type: req.Type, MaxAttempts: req.MaxAttempts}
+	params := dto.EnqueueParams{
+		Queue: req.Queue, Type: req.Type, MaxAttempts: req.MaxAttempts, IdempotencyKey: req.IdempotencyKey,
+	}
 	if req.RunAt != nil {
 		if err := req.RunAt.CheckValid(); err != nil {
 			return dto.EnqueueParams{}, status.Errorf(codes.InvalidArgument, "run_at: %v", err)

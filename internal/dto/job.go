@@ -34,11 +34,17 @@ type DequeueResult struct {
 
 type EnqueueParams struct {
 	EnqueueTraceparent string `json:"-"`
+	IdempotencyKey     string `json:"idempotency_key" validate:"omitempty,jobname,max=255"`
 	Queue              string `json:"queue" validate:"omitempty,jobname"`
 	Type               string `json:"type" validate:"required,jobname"`
 	Payload            []byte
 	RunAt              *time.Time // nil uses the database clock
 	MaxAttempts        int32      `json:"max_attempts" validate:"gte=0"`
+}
+
+type EnqueueResult struct {
+	Job          Job
+	Deduplicated bool
 }
 
 type DequeueParams struct {

@@ -88,6 +88,10 @@ func run() error {
 
 	grpcServer := grpc.NewServer(grpcOpts...)
 	jobqv1.RegisterJobQueueServiceServer(grpcServer, server.New(jobs, cfg.DefaultLease))
+	if cfg.AdminEnabled {
+		jobqv1.RegisterJobAdminServiceServer(grpcServer, server.NewAdmin(jobs))
+		slog.Warn("jobqd: unauthenticated admin RPCs enabled", "addr", lis.Addr().String())
+	}
 	reflection.Register(grpcServer)
 
 	starts, err := otel.Meter("jobqd").Int64Counter("jobqd.starts")

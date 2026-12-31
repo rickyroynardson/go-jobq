@@ -23,7 +23,7 @@ import (
 
 // JobRepository defines the job operations used by the gRPC handlers.
 type JobRepository interface {
-	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error)
+	Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.EnqueueResult, error)
 	Dequeue(ctx context.Context, queues []string, lease time.Duration) (dto.DequeueResult, error)
 	Ack(ctx context.Context, p dto.ClaimParams) error
 	Nack(ctx context.Context, p dto.NackParams) (dto.NackResult, error)
@@ -42,7 +42,7 @@ func New(jobs JobRepository, defaultLease time.Duration) *Server {
 	return &Server{jobs: jobs, defaultLease: defaultLease, metrics: newJobMetrics(otel.Meter("jobqd"))}
 }
 
-// Enqueue inserts a new job and returns it.
+// Enqueue returns the new job or the current job for a reused idempotency key.
 func (s *Server) Enqueue(ctx context.Context, req *jobqv1.EnqueueRequest) (*jobqv1.EnqueueResponse, error) {
 	params, err := parseEnqueue(req)
 	if err != nil {
@@ -53,19 +53,25 @@ func (s *Server) Enqueue(ctx context.Context, req *jobqv1.EnqueueRequest) (*jobq
 	carrier := propagation.MapCarrier{}
 	propagation.TraceContext{}.Inject(ctx, carrier)
 	params.EnqueueTraceparent = carrier.Get("traceparent")
-	job, err := s.jobs.Enqueue(ctx, params)
+	result, err := s.jobs.Enqueue(ctx, params)
 	if err != nil {
 		return nil, rpcError(ctx, "enqueue", err)
 	}
 
-	s.metrics.enqueued.Add(ctx, 1)
-	slog.DebugContext(ctx, "job enqueued", "job_id", job.ID, "queue", job.Queue,
-		"job_type", job.Type, "run_at", job.RunAt, "max_attempts", job.MaxAttempts)
+	job := result.Job
+	if result.Deduplicated {
+		s.metrics.deduplicated.Add(ctx, 1)
+		slog.DebugContext(ctx, "job enqueue deduplicated", "job_id", job.ID, "queue", job.Queue, "job_type", job.Type)
+	} else {
+		s.metrics.enqueued.Add(ctx, 1)
+		slog.DebugContext(ctx, "job enqueued", "job_id", job.ID, "queue", job.Queue,
+			"job_type", job.Type, "run_at", job.RunAt, "max_attempts", job.MaxAttempts)
+	}
 	pb, err := toProtoJob(job)
 	if err != nil {
 		return nil, rpcError(ctx, "encode job", err)
 	}
-	return &jobqv1.EnqueueResponse{Job: pb}, nil
+	return &jobqv1.EnqueueResponse{Job: pb, Deduplicated: result.Deduplicated}, nil
 }
 
 // Dequeue claims the next ready job, if any. A nil job in the response

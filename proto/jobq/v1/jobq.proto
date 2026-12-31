@@ -13,6 +13,48 @@ service JobQueueService {
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
 }
 
+// Optional administrative API for trusted callers.
+service JobAdminService {
+  rpc ListFailedJobs(ListFailedJobsRequest) returns (ListFailedJobsResponse);
+  rpc RetryFailedJob(RetryFailedJobRequest) returns (RetryFailedJobResponse);
+}
+
+message FailureRef {
+  string job_id = 1;
+  google.protobuf.Timestamp failed_at = 2;
+}
+
+message FailedJob {
+  FailureRef failure = 1;
+  string queue = 2;
+  string type = 3;
+  int32 attempts = 4;
+  int32 max_attempts = 5;
+  // Up to 1024 characters from the most recent Nack, if any.
+  string last_error = 6;
+}
+
+message ListFailedJobsRequest {
+  // Empty selects all queues.
+  string queue = 1;
+  // Defaults to 25, maximum 100.
+  int32 page_size = 2;
+  // Pass next_after from the previous response with the same queue.
+  FailureRef after = 3;
+}
+
+message ListFailedJobsResponse {
+  repeated FailedJob jobs = 1;
+  FailureRef next_after = 2;
+}
+
+message RetryFailedJobRequest {
+  // Retry only the failure observed in ListFailedJobs.
+  FailureRef failure = 1;
+}
+
+message RetryFailedJobResponse {}
+
 // JobState mirrors the job_state enum in postgres schema.
 enum JobState {
   JOB_STATE_UNSPECIFIED = 0;
@@ -45,10 +87,15 @@ message EnqueueRequest {
   google.protobuf.Timestamp run_at = 4;
   // Includes the initial attempt. Zero uses the server default; negative values are invalid.
   int32 max_attempts = 5;
+  // Optional. Reusing a nonempty key within the same queue and type returns
+  // the existing job while its row exists. The first submission wins.
+  string idempotency_key = 6;
 }
 
 message EnqueueResponse {
   Job job = 1;
+  // True when a previous submission already created this job.
+  bool deduplicated = 2;
 }
 
 message DequeueRequest {

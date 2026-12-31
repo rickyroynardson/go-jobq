@@ -27,8 +27,8 @@ type fakeJobs struct {
 	lease time.Duration
 }
 
-func (f *fakeJobs) Enqueue(context.Context, dto.EnqueueParams) (dto.Job, error) {
-	return f.claim.Job, f.err
+func (f *fakeJobs) Enqueue(context.Context, dto.EnqueueParams) (dto.EnqueueResult, error) {
+	return dto.EnqueueResult{Job: f.claim.Job}, f.err
 }
 
 func (f *fakeJobs) Dequeue(_ context.Context, _ []string, lease time.Duration) (dto.DequeueResult, error) {
@@ -173,12 +173,13 @@ func TestAckRejectsInvalidRequests(t *testing.T) {
 func TestEnqueueRejectsInvalidRequests(t *testing.T) {
 	s := New(nil, time.Minute) // Invalid requests must never reach the repository.
 	for field, req := range map[string]*jobqv1.EnqueueRequest{
-		"request":      nil,
-		"type":         {Type: " \t"},
-		"max_attempts": {Type: "test", MaxAttempts: -1},
-		"queue":        {Type: "test", Queue: "bad\x00name"},
-		"run_at":       {Type: "test", RunAt: &timestamppb.Timestamp{Nanos: -1}},
-		"payload":      {Type: "test", Payload: &structpb.Struct{Fields: map[string]*structpb.Value{"bad": {}}}},
+		"request":         nil,
+		"type":            {Type: " \t"},
+		"max_attempts":    {Type: "test", MaxAttempts: -1},
+		"idempotency_key": {Type: "test", IdempotencyKey: "  "},
+		"queue":           {Type: "test", Queue: "bad\x00name"},
+		"run_at":          {Type: "test", RunAt: &timestamppb.Timestamp{Nanos: -1}},
+		"payload":         {Type: "test", Payload: &structpb.Struct{Fields: map[string]*structpb.Value{"bad": {}}}},
 	} {
 		_, err := s.Enqueue(t.Context(), req)
 		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), field) {

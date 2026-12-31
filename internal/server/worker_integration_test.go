@@ -66,15 +66,20 @@ func TestWorkerGRPC(t *testing.T) {
 	defer cancel()
 	p := producer.New(client)
 	for _, typ := range []string{"success", "failure"} {
-		job, err := p.Enqueue(ctx, producer.Job{
-			Type: typ, Queue: "demo", MaxAttempts: 2,
+		input := producer.Job{
+			Type: typ, Queue: "demo", MaxAttempts: 2, IdempotencyKey: "private-key",
 			Payload: map[string]any{"user_id": "private-user-id"},
-		})
+		}
+		job, err := p.Enqueue(ctx, input)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if job.Id == "" || job.MaxAttempts != 2 || job.State != jobqv1.JobState_JOB_STATE_QUEUED {
 			t.Fatalf("unexpected stored job: %v", job)
+		}
+		replay, err := p.Enqueue(ctx, input)
+		if err != nil || replay.GetId() != job.Id {
+			t.Fatalf("replayed enqueue: %v, %v", replay, err)
 		}
 	}
 	w := worker.New(client, worker.Config{Queues: []string{"demo"}, Lease: 3 * time.Second})
@@ -194,7 +199,7 @@ func checkJobSpans(t *testing.T, spans []trace.ReadOnlySpan) {
 	want := map[string]string{"Enqueue": "INSERT", "Dequeue": "WITH", "Heartbeat": "WITH", "Ack": "UPDATE", "Nack": "UPDATE"}
 	for _, span := range spans {
 		data := fmt.Sprint(span.Name(), span.Attributes(), span.Events(), span.Status())
-		for _, sensitive := range []string{"private-user-id", "test failure", "db.query.text", "INSERT INTO jobs"} {
+		for _, sensitive := range []string{"private-user-id", "private-key", "test failure", "db.query.text", "INSERT INTO jobs"} {
 			if strings.Contains(data, sensitive) {
 				t.Errorf("span %q exposed %q", span.Name(), sensitive)
 			}

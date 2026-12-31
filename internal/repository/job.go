@@ -31,20 +31,25 @@ func jobFields(j *dto.Job) []any {
 		&j.RunAt, &j.CreatedAt, &j.UpdatedAt, &j.Attempts, &j.MaxAttempts, &j.LastError}
 }
 
-// Enqueue inserts a job and returns the stored row.
-func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.Job, error) {
+// Enqueue uses PostgreSQL 19's DO SELECT to return the winning row without
+// updating it. OLD is populated only when the key already exists.
+func (r *JobRepository) Enqueue(ctx context.Context, p dto.EnqueueParams) (dto.EnqueueResult, error) {
 	const q = `
-		INSERT INTO jobs (queue, type, payload, run_at, max_attempts, enqueue_traceparent)
-		VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()), $5, NULLIF($6, ''))
-		RETURNING ` + jobColumns
+		INSERT INTO jobs (queue, type, payload, run_at, max_attempts, enqueue_traceparent, idempotency_key)
+		VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()), $5, NULLIF($6, ''), NULLIF($7, ''))
+		ON CONFLICT (queue, type, idempotency_key) WHERE idempotency_key IS NOT NULL
+		DO SELECT
+		RETURNING ` + jobColumns + `, OLD.id IS NOT NULL`
 
 	p = p.WithDefaults()
-	var j dto.Job
-	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt, p.MaxAttempts, p.EnqueueTraceparent).Scan(jobFields(&j)...)
+	var result dto.EnqueueResult
+	fields := append(jobFields(&result.Job), &result.Deduplicated)
+	err := r.pool.QueryRow(ctx, q, p.Queue, p.Type, p.Payload, p.RunAt, p.MaxAttempts,
+		p.EnqueueTraceparent, p.IdempotencyKey).Scan(fields...)
 	if err != nil {
-		return dto.Job{}, fmt.Errorf("repository: enqueue: %w", err)
+		return dto.EnqueueResult{}, fmt.Errorf("repository: enqueue: %w", err)
 	}
-	return j, nil
+	return result, nil
 }
 
 // Dequeue atomically claims the next ready job, marks it running and

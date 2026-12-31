@@ -45,6 +45,8 @@ func validateParams(params any) error {
 		return ValidationError(field.Field() + " must be nonblank and contain no NUL characters")
 	case "gte":
 		return ValidationError(fmt.Sprintf("%s must be at least %s", field.Field(), field.Param()))
+	case "max":
+		return ValidationError(fmt.Sprintf("%s must be at most %s characters", field.Field(), field.Param()))
 	default:
 		return ValidationError(field.Field() + " is invalid")
 	}

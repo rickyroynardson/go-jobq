@@ -14,6 +14,7 @@ var envKeys = []string{
 	"OTEL_SDK_DISABLED",
 	"JOBQD_GRPC_ADDR",
 	"JOBQD_LOG_LEVEL",
+	"JOBQD_ADMIN_ENABLED",
 	"DATABASE_URL",
 	"JOBQD_DEFAULT_LEASE",
 	"JOBQD_SHUTDOWN_TIMEOUT",
@@ -38,6 +39,23 @@ func useEnvFile(t *testing.T, contents string) {
 		t.Fatalf("write .env: %v", err)
 	}
 	t.Chdir(dir)
+}
+
+func TestAdminOptIn(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load()
+	if err != nil || cfg.AdminEnabled {
+		t.Fatalf("admin should be disabled by default: %v", err)
+	}
+	t.Setenv("JOBQD_ADMIN_ENABLED", "true")
+	cfg, err = Load()
+	if err != nil || !cfg.AdminEnabled {
+		t.Fatalf("admin should be enabled: %v", err)
+	}
+	t.Setenv("JOBQD_ADMIN_ENABLED", "invalid")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted invalid admin setting")
+	}
 }
 
 func TestLogLevel(t *testing.T) {

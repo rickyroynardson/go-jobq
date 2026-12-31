@@ -16,6 +16,7 @@ import (
 type Config struct {
 	Env              string
 	TelemetryEnabled bool
+	AdminEnabled     bool
 	LogLevel         slog.Level
 	// GRPCAddr is the address the gRPC server listens on, e.g. ":9090".
 	GRPCAddr string
@@ -47,6 +48,12 @@ func Load() (Config, error) {
 	if err := cfg.LogLevel.UnmarshalText([]byte(env("JOBQD_LOG_LEVEL", "info"))); err != nil {
 		return Config{}, fmt.Errorf("config: JOBQD_LOG_LEVEL: %w", err)
 	}
+
+	admin, err := strconv.ParseBool(env("JOBQD_ADMIN_ENABLED", "false"))
+	if err != nil {
+		return Config{}, errors.New("config: JOBQD_ADMIN_ENABLED must be a boolean")
+	}
+	cfg.AdminEnabled = admin
 
 	lease, err := envDuration("JOBQD_DEFAULT_LEASE", 60*time.Second)
 	if err != nil {

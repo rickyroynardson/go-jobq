@@ -2,6 +2,7 @@ package producer
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,12 +47,12 @@ func TestEnqueue(t *testing.T) {
 	payload := struct {
 		UserID string `json:"user_id"`
 	}{UserID: "u1"}
-	_, err = p.Enqueue(t.Context(), Job{Type: "reminder", Queue: "email", Payload: payload, RunAt: when, MaxAttempts: 4})
+	_, err = p.Enqueue(t.Context(), Job{Type: "reminder", Queue: "email", Payload: payload, RunAt: when, MaxAttempts: 4, IdempotencyKey: "reminder:u1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	req = client.req
-	if req.Type != "reminder" || req.Queue != "email" || req.MaxAttempts != 4 ||
+	if req.Type != "reminder" || req.Queue != "email" || req.MaxAttempts != 4 || req.IdempotencyKey != "reminder:u1" ||
 		!req.RunAt.AsTime().Equal(when) || req.Payload.GetFields()["user_id"].GetStringValue() != "u1" {
 		t.Fatalf("unexpected request: %v", req)
 	}
@@ -64,6 +65,8 @@ func TestInvalidJobsNeverSent(t *testing.T) {
 		{Type: " "}, {Type: "test", Queue: "\x00"}, {Type: "test", MaxAttempts: -1},
 		{Type: "test", RunAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},
 		{Type: "test", Payload: []int{1}}, {Type: "test", Payload: make(chan int)},
+		{Type: "test", IdempotencyKey: " \t"}, {Type: "test", IdempotencyKey: "bad\x00key"},
+		{Type: "test", IdempotencyKey: strings.Repeat("a", 256)},
 	} {
 		if _, err := p.Enqueue(t.Context(), job); err == nil {
 			t.Errorf("accepted invalid job: %+v", job)

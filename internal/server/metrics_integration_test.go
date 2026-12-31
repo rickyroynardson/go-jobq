@@ -42,7 +42,12 @@ func TestJobMetrics(t *testing.T) {
 		}
 	}
 
-	enqueue(2)
+	for i := range 2 {
+		resp, err := s.Enqueue(ctx, &jobqv1.EnqueueRequest{Type: "test", MaxAttempts: 2, IdempotencyKey: "same"})
+		if err != nil || resp.Deduplicated != (i == 1) {
+			t.Fatalf("enqueue %d: %v, %v", i, resp, err)
+		}
+	}
 	// Simulate scheduled delivery and retry without sleeping.
 	update(`UPDATE jobs SET created_at = now() - interval '1 day', run_at = now()`)
 	first := poll()
@@ -89,7 +94,7 @@ func TestJobMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]int64{
-		"jobq.jobs.enqueued": 4, "jobq.jobs.claimed": 6, "jobq.jobs.retried": 1,
+		"jobq.jobs.enqueued": 4, "jobq.jobs.deduplicated": 1, "jobq.jobs.claimed": 6, "jobq.jobs.retried": 1,
 		"jobq.jobs.failed": 3, "jobq.jobs.succeeded": 1, "jobq.heartbeats": 1, "jobq.claims.lost": 1,
 	}
 	var gotWait bool
