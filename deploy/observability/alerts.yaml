@@ -1,0 +1,62 @@
+groups:
+  - name: jobq
+    rules:
+      # The Collector preserves export timestamps. Account for delayed exports
+      # and pick one replica's view of the shared database.
+      - record: jobq:freshest_snapshot_age_seconds
+        expr: bottomk(1, (jobq_queue_snapshot_age_seconds + time() - timestamp(jobq_queue_snapshot_age_seconds)) < 90)
+      - record: jobq:replica_ready
+        expr: jobqd_ready and (time() - timestamp(jobqd_ready) < 90)
+      - record: jobq:failures_5m
+        expr: sum(increase(jobq_jobs_failed_total[5m]))
+
+      - alert: JobqBacklog
+        expr: max(jobq_queue_oldest_ready_age_seconds and on(instance) jobq:freshest_snapshot_age_seconds) > 300
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Ready work has waited over five minutes. Check worker capacity and queue filters.
+
+      - alert: JobqExpiredLeases
+        expr: max(jobq_queue_expired and on(instance) jobq:freshest_snapshot_age_seconds) > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Expired leases persist. Check worker polling and heartbeat errors.
+
+      - alert: JobqHighFailureRate
+        expr: |
+          jobq:failures_5m >= 5 and
+          jobq:failures_5m / (jobq:failures_5m + (sum(increase(jobq_jobs_succeeded_total[5m])) or vector(0))) > 0.10
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Over 10% of terminal outcomes are failures. Inspect dead letters.
+
+      - alert: JobqNoReadyReplicas
+        expr: max(jobq:replica_ready) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: All reporting replicas are unready. Check PostgreSQL connectivity and pool waits.
+
+      - alert: JobqReplicaUnready
+        expr: min(jobq:replica_ready) == 0 and max(jobq:replica_ready) == 1
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Some reporting replicas are unready. Compare their database connectivity.
+
+      - alert: JobqTelemetryMissing
+        expr: absent(jobq:replica_ready)
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: No recent jobqd readiness samples. Check server processes and the Collector.
+
+      - alert: JobqSnapshotStale
+        expr: absent(jobq:freshest_snapshot_age_seconds) and max(jobq:replica_ready) == 1
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Ready replicas have no fresh queue snapshot. Check the queue statistics query.

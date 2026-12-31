@@ -18,6 +18,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/rickyroynardson/go-jobq/client"
 )
 
 // Connect owns both the local gRPC connection and the example's trace provider.
@@ -42,7 +44,13 @@ func Connect(addr, service string) (*grpc.ClientConn, func(), error) {
 		opts = append(opts, grpc.WithStatsHandler(otelgrpc.NewClientHandler()))
 	}
 
-	conn, err := grpc.NewClient(addr, opts...)
+	var conn *grpc.ClientConn
+	var err error
+	if strings.Contains(addr, ",") {
+		conn, err = client.NewConn(strings.Split(addr, ","), opts...)
+	} else {
+		conn, err = grpc.NewClient(addr, opts...)
+	}
 	closeAll := func() {
 		if conn != nil {
 			conn.Close()

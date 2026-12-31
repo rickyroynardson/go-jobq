@@ -1,0 +1,103 @@
+rule_files: [alerts.yaml]
+evaluation_interval: 15s
+tests:
+  - name: shared state uses the freshest replica and clears after recovery
+    interval: 15s
+    input_series:
+      - series: 'jobqd_ready{instance="a"}'
+        values: '1+0x16'
+      - series: 'jobq_queue_snapshot_age_seconds{instance="a"}'
+        values: '5+0x16'
+      - series: 'jobq_queue_snapshot_age_seconds{instance="b"}'
+        values: '30+0x16'
+      - series: 'jobq_queue_oldest_ready_age_seconds{instance="a"}'
+        values: '301+15x8 0+0x7'
+      - series: 'jobq_queue_expired{instance="a"}'
+        values: '1+0x8 0+0x7'
+      - series: 'jobq_queue_oldest_ready_age_seconds{instance="b"}'
+        values: '800+0x16'
+      - series: 'jobq_queue_expired{instance="b"}'
+        values: '10+0x16'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertstate="firing"})'
+        eval_time: 1m45s
+        exp_samples: []
+      - expr: 'count(ALERTS{alertstate="firing",alertname=~"JobqBacklog|JobqExpiredLeases"})'
+        eval_time: 2m
+        exp_samples: [{labels: '{}', value: 2}]
+      - expr: 'count(ALERTS{alertstate="firing"})'
+        eval_time: 4m
+        exp_samples: []
+
+  - name: no successes yet and enough failures
+    interval: 15s
+    input_series:
+      - series: 'jobq_jobs_failed_total{instance="a"}'
+        values: '0+1x24'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertstate="firing",alertname="JobqHighFailureRate"})'
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - name: small failure counts or low proportions stay quiet
+    interval: 15s
+    input_series:
+      - series: 'jobq_jobs_failed_total{instance="a"}'
+        values: '0 1+0x19 2+1x20'
+      - series: 'jobq_jobs_succeeded_total{instance="b"}'
+        values: '0+0x20 100+20x20'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="JobqHighFailureRate"})'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'count(ALERTS{alertname="JobqHighFailureRate"})'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: partial outage then total outage then healthy
+    interval: 15s
+    input_series:
+      - series: 'jobqd_ready{instance="a"}'
+        values: '1+0x8 0+0x5 1+0x5'
+      - series: 'jobqd_ready{instance="b"}'
+        values: '0+0x14 1+0x5'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="JobqReplicaUnready",alertstate="firing"})'
+        eval_time: 2m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{alertname="JobqNoReadyReplicas",alertstate="firing",severity="critical"})'
+        eval_time: 3m30s
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{alertname=~"JobqReplicaUnready|JobqNoReadyReplicas"})'
+        eval_time: 4m
+        exp_samples: []
+
+  - name: frozen samples do not sustain queue alarms
+    interval: 15s
+    input_series:
+      - series: 'jobqd_ready{instance="a"}'
+        values: '1+0x20'
+      - series: 'jobq_queue_snapshot_age_seconds{instance="a"}'
+        values: '0'
+      - series: 'jobq_queue_expired{instance="a"}'
+        values: '8'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="JobqSnapshotStale",alertstate="firing"})'
+        eval_time: 4m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{alertname="JobqExpiredLeases"})'
+        eval_time: 4m
+        exp_samples: []
+
+  - name: missing telemetry is distinct from reported unavailability
+    interval: 15s
+    input_series:
+      - series: 'jobqd_ready{instance="a"}'
+        values: '1'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="JobqTelemetryMissing",alertstate="firing"})'
+        eval_time: 3m30s
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{alertname="JobqNoReadyReplicas"})'
+        eval_time: 3m30s
+        exp_samples: []

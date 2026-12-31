@@ -37,3 +37,33 @@ Both examples accept `-addr host:port` (default `localhost:9090`). Use a dedicat
 For [linked traces in Grafana](../docs/observability.md#trace-a-job-across-retries), start the observability profile and export `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317` in **all three terminals** before starting the commands. The example clients read the process environment directly.
 
 Press Ctrl+C in the worker terminal to drain active jobs, then stop `jobqd`. If you started PostgreSQL for this demo, run `docker compose -f deploy/docker-compose.yml down` to stop it and retain its volume.
+
+## Multiple replicas
+
+Keep the first `jobqd` running on port 9090. Start another process against the same database, then run the worker and producer in separate terminals:
+
+```sh
+JOBQD_GRPC_ADDR=127.0.0.1:9091 go run ./cmd/jobqd
+go run ./examples/worker -addr 127.0.0.1:9090,127.0.0.1:9091
+go run ./examples/producer -addr 127.0.0.1:9090,127.0.0.1:9091
+```
+
+Applications can share one channel between SDKs:
+
+```go
+conn, err := client.NewConn([]string{"127.0.0.1:9090", "127.0.0.1:9091"},
+    grpc.WithTransportCredentials(insecure.NewCredentials())) // local development
+if err != nil {
+    return err
+}
+defer conn.Close()
+queue := jobqv1.NewJobQueueServiceClient(conn)
+p := producer.New(queue)
+w := worker.New(queue, worker.Config{})
+```
+
+Import `github.com/rickyroynardson/go-jobq/client`. For TLS, supply transport credentials and `grpc.WithAuthority` matching the shared service certificate. Applications using service discovery can still supply their own gRPC channel.
+
+gRPC distributes RPCs across replicas reporting [queue readiness](../docs/health.md), reconnects to failed addresses with backoff, and reuses recovered replicas. The address list is static. Channel creation is lazy; set RPC deadlines.
+
+An RPC can fail during a disconnect. The helper adds no retry policy. Retry ambiguous submissions with the [same idempotency key](../docs/producer.md#retrying-an-enqueue). Workers keep polling after errors; a failed heartbeat still cancels processing. Run [`just replicas`](../docs/chaos.md#what-if-the-queue-server-dies-instead) to test routing and recovery.

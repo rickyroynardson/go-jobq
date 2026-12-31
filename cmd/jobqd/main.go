@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 
 	"github.com/rickyroynardson/go-jobq/internal/config"
@@ -88,6 +89,15 @@ func run() error {
 	}
 
 	grpcServer := grpc.NewServer(grpcOpts...)
+	health := newReadiness(cfg.AdminEnabled)
+	if cfg.TelemetryEnabled {
+		if err := health.registerMetric(otel.Meter("jobqd")); err != nil {
+			otel.Handle(err)
+		}
+	}
+	healthpb.RegisterHealthServer(grpcServer, health)
+	stopProbes := health.monitor(ctx, pool.Ping)
+	defer stopProbes()
 	jobqv1.RegisterJobQueueServiceServer(grpcServer, server.New(jobs, cfg.DefaultLease))
 	if cfg.AdminEnabled {
 		jobqv1.RegisterJobAdminServiceServer(grpcServer, server.NewAdmin(jobs))
@@ -121,7 +131,11 @@ func run() error {
 	case <-ctx.Done():
 	}
 
-	slog.Info("jobqd: shutting down")
+	health.Shutdown()
+	stats := pool.Stat()
+	slog.Info("jobqd: shutting down", "pool_max", stats.MaxConns(),
+		"acquires", stats.AcquireCount(), "waited", stats.EmptyAcquireCount(),
+		"total_wait", stats.EmptyAcquireWaitTime(), "canceled", stats.CanceledAcquireCount())
 
 	stopped := make(chan struct{})
 	go func() {

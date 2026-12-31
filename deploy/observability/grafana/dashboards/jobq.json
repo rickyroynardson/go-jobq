@@ -113,6 +113,28 @@
       "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
       "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
       "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, pgx_operation_type) (rate(db_client_operation_duration_seconds_bucket{pgx_operation_type=~\"acquire|query\"}[5m])))", "legendFormat": "{{pgx_operation_type}}"}]
+    },
+    {
+      "id": 13, "title": "Queue alerts", "type": "timeseries",
+      "description": "Pending conditions must persist before firing. See Prometheus Alerts for summaries.",
+      "gridPos": {"x": 0, "y": 28, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "decimals": 0, "custom": {"lineInterpolation": "stepAfter", "showPoints": "always"}}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "ALERTS{alertname=~\"Jobq.*\"}", "legendFormat": "{{alertname}} · {{alertstate}}"},
+        {"refId": "B", "expr": "count(ALERTS{alertname=~\"Jobq.*\",alertstate=\"firing\"}) or vector(0)", "legendFormat": "Total firing"}
+      ]
+    },
+    {
+      "id": 14, "title": "Replica readiness", "type": "timeseries",
+      "description": "Counts only replicas that exported readiness within the last 90 seconds. A gap means telemetry is missing.",
+      "gridPos": {"x": 12, "y": 28, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "jobq-prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "decimals": 0, "custom": {"lineInterpolation": "stepAfter"}}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "sum(jobq:replica_ready)", "legendFormat": "Ready"},
+        {"refId": "B", "expr": "count(jobq:replica_ready) - sum(jobq:replica_ready)", "legendFormat": "Unready"}
+      ]
     }
   ]
 }

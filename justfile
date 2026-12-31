@@ -72,3 +72,16 @@ benchmark jobs="10000" vus="8":
 # Run EXPLAIN ANALYZE in disposable PostgreSQL
 explain-dequeue:
     JOBQ_EXPLAIN=1 go test -v -count=1 -run '^TestDequeuePlan$' ./internal/server
+
+# Kill a worker and disconnect a blocked Ack in disposable PostgreSQL
+chaos:
+    go test -race -v -count=1 -timeout=90s -run '^TestChaosRecovery$' ./internal/server
+
+# Race two jobqd processes and kill one while claims are active
+replicas:
+    go test -race -v -count=1 -timeout=120s -run '^TestReplicaRecovery$' ./internal/server
+
+# Validate the monitoring configuration and simulate alert transitions
+test-alerts:
+    docker run --rm -v "$PWD/deploy/observability:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v3.15.1 check config prometheus.yaml
+    docker run --rm -v "$PWD/deploy/observability:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v3.15.1 test rules alerts.test.yaml

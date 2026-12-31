@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "localhost:9090", "jobqd gRPC address")
+	addr := flag.String("addr", "localhost:9090", "jobqd gRPC address or comma-separated host:port list")
 	flag.Parse()
 	if err := run(*addr); err != nil {
 		log.Fatal(err)

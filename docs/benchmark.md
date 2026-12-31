@@ -9,6 +9,8 @@ just benchmark 10000 32    # same workload, more concurrency
 
 The [runner](../benchmarks/run.sh) builds a Linux `jobqd`, migrates a disposable PostgreSQL 19 database and runs k6 1.4.2 in Docker. It removes the containers and database on exit. It leaves the development database alone.
 
+For connection limits, pool waits, dead row versions and vacuum experiments, see [PostgreSQL performance](postgres-performance.md).
+
 Each virtual user reuses one gRPC connection. The first phase enqueues small, unkeyed jobs into one queue. The second drains that backlog with an immediate `Ack` after each `Dequeue`. There is no handler work, telemetry export, retention, or concurrent producer traffic during draining.
 
 Read `jobs_completed` for throughput, `job_duration` for elapsed time per successful iteration excluding connection setup, and `grpc_req_duration` for individual RPCs. Each phase must complete the requested job count within the k6 scenario (10 minutes plus graceful stop). PostgreSQL must show the same number of rows, distinct submission IDs and first-attempt successes with cleared leases and tokens.

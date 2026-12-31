@@ -7,6 +7,8 @@ We're building a persistent job queue for background work. An application can sc
 - Store immediate and scheduled jobs so they survive service restarts.
 - Let multiple workers pull from named queues without claiming the same job during an active lease.
 - Recover work after a worker crashes and let workers acknowledge successful completion.
+- Keep [active claims valid across server replicas](chaos.md#what-if-the-queue-server-dies-instead) sharing PostgreSQL.
+- Route work to [ready replicas and drain in-flight RPCs](health.md) during shutdown.
 - Inspect and manually retry [dead-letter jobs](dead-letters.md) through the optional admin service.
 - Bound storage with optional [retention periods](retention.md) for succeeded and failed jobs.
 
@@ -20,4 +22,4 @@ We're building a persistent job queue for background work. An application can sc
 
 The [Go producer SDK](producer.md) submits immediate or scheduled jobs with optional [idempotency keys](producer.md#retrying-an-enqueue). The [Go worker SDK](worker.md) handles polling, heartbeats, acknowledgments, and graceful shutdown.
 
-See also: [Run the examples](../examples/README.md) · [OpenTelemetry](observability.md) · [Queue benchmark](benchmark.md) · [Learning goals](learning-goals.md).
+See also: [Run the examples](../examples/README.md) · [OpenTelemetry](observability.md) · [Alerts](alerts.md) · [Queue benchmark](benchmark.md) · [Learning goals](learning-goals.md).

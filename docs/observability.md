@@ -16,6 +16,8 @@ go run ./cmd/jobqd
 
 Open [Job queue overview](http://127.0.0.1:3000/d/jobq-overview/job-queue-overview) in Grafana. The local setup allows anonymous viewing on loopback. Use [Prometheus](http://127.0.0.1:9091) for ad hoc queries. Grafana loads its data sources and dashboards from `deploy/observability/grafana/` on startup.
 
+See [queue alerts](alerts.md) for thresholds, troubleshooting and rule tests. With telemetry enabled, `jobqd.ready` exports the cached gRPC readiness decision as `1` or `0` without another database query.
+
 If the monitoring stack was already running before adding Tempo or Loki, run `docker compose -f deploy/docker-compose.yml --profile observability restart --no-deps otel-collector grafana` after `up -d` to reload the mounted configuration.
 
 Run the [examples](../examples/README.md) in separate terminals. Submit several batches about 15 seconds apart. Rates and percentiles use five-minute windows and need at least two samples. A single batch may finish before the first scrape. Failure series appear only after a failure occurs.
@@ -43,6 +45,7 @@ Loki indexes service and environment. IDs are structured metadata, so filter the
 | Level | Events |
 | --- | --- |
 | DEBUG | Enqueued, deduplicated, claimed, acknowledged |
+| INFO | Shutdown includes cumulative [connection pool waits](postgres-performance.md) |
 | WARN | Retry scheduled with `next_run_at`, or lost claim with `operation` |
 | ERROR | Final Nack, unexpected repository or encoding failure |
 
