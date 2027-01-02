@@ -81,6 +81,10 @@ explain-dequeue:
 chaos:
     go test -race -v -count=1 -timeout=90s -run '^TestChaosRecovery$' ./internal/server
 
+# Disconnect jobqd from a disposable database and verify worker recovery
+outage:
+    go test -race -v -count=1 -timeout=120s -run '^TestDatabaseOutage$' ./internal/server
+
 # Race two jobqd processes and kill one while claims are active
 replicas:
     go test -race -v -count=1 -timeout=120s -run '^TestReplicaRecovery$' ./internal/server

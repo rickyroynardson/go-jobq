@@ -36,3 +36,13 @@ Run `just replicas` to [start two independent jobqd processes](../internal/serve
 The worker holds the token and PostgreSQL stores the lease. Losing a server process leaves those claims valid. A worker that can reach another replica before expiry can keep processing. If it cannot, the [lease recovery rules](dequeue.md) still apply.
 
 The test verifies routing after a disconnect. It does not interrupt an in-flight response or simulate PostgreSQL failover. Use the [benchmark](benchmark.md) to investigate throughput and account for the [connection budget](postgres-performance.md) across replicas.
+
+## Database outage
+
+Run `just outage` with Docker running. This [test](../internal/server/outage_integration_test.go) starts `jobqd`, enqueues a job with one allowed attempt, and disables new logins to its disposable database. A separate control connection terminates the server's existing sessions. Both steps matter: an existing connection could keep serving requests after new logins are blocked.
+
+1. Verify readiness becomes `NOT_SERVING` while liveness stays `SERVING`.
+2. Poll the server directly with the worker SDK. Observe three failed polls and the jittered `next_poll_in` delays. Direct routing exercises database errors even while the replica reports unready.
+3. Restore database access. The same server regains readiness, and the same worker claims and acknowledges the job on its first attempt.
+
+These polls failed before PostgreSQL could accept a claim. A lost response **after** a claim commits can still consume an attempt. Only startup pings are automatically retried by the server. Workers make fresh polls, and producers can use [idempotency keys](producer.md#retrying-an-enqueue) to resolve uncertain enqueue results.

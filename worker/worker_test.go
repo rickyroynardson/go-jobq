@@ -23,6 +23,7 @@ type fakeClient struct {
 	beats   chan *jobqv1.HeartbeatRequest
 	beatErr error
 	onNack  func()
+	onPoll  func() (*jobqv1.DequeueResponse, error)
 }
 
 func newClient() *fakeClient {
@@ -36,6 +37,9 @@ func newClient() *fakeClient {
 
 func (f *fakeClient) Dequeue(_ context.Context, req *jobqv1.DequeueRequest, _ ...grpc.CallOption) (*jobqv1.DequeueResponse, error) {
 	f.polls <- req
+	if f.onPoll != nil {
+		return f.onPoll()
+	}
 	return &jobqv1.DequeueResponse{
 		Job: &jobqv1.Job{Id: "job", Type: "welcome"}, ClaimToken: "token",
 		LeaseExpiresAt: timestamppb.New(time.Now().Add(time.Duration(req.LeaseSeconds) * time.Second)),
@@ -58,6 +62,37 @@ func (f *fakeClient) Nack(_ context.Context, req *jobqv1.NackRequest, _ ...grpc.
 func (f *fakeClient) Heartbeat(_ context.Context, req *jobqv1.HeartbeatRequest, _ ...grpc.CallOption) (*jobqv1.HeartbeatResponse, error) {
 	f.beats <- req
 	return &jobqv1.HeartbeatResponse{LeaseExpiresAt: timestamppb.New(time.Now().Add(time.Duration(req.LeaseSeconds) * time.Second))}, f.beatErr
+}
+
+func TestPollBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := newClient()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var polls []time.Time
+		client.onPoll = func() (*jobqv1.DequeueResponse, error) {
+			polls = append(polls, time.Now())
+			switch len(polls) {
+			case 7:
+				return &jobqv1.DequeueResponse{}, nil
+			case 9:
+				time.AfterFunc(time.Millisecond, cancel)
+			}
+			return nil, status.Error(codes.Unavailable, "offline")
+		}
+		err := Run(ctx, client, Config{}, func(context.Context, *jobqv1.Job) error {
+			return errors.New("unexpected job")
+		})
+		if err != nil || len(polls) != 9 || time.Since(polls[8]) != time.Millisecond {
+			t.Fatalf("expected cancellation during backoff: polls=%d err=%v", len(polls), err)
+		}
+		for i, bounds := range [][2]time.Duration{{1, 2}, {2, 4}, {4, 8}, {8, 16}, {15, 30}, {15, 30}, {1, 1}, {1, 2}} {
+			d := polls[i+1].Sub(polls[i])
+			if d < bounds[0]*time.Second || d > bounds[1]*time.Second {
+				t.Fatalf("delay after poll %d: %s outside %v seconds", i+1, d, bounds)
+			}
+		}
+	})
 }
 
 func TestDrain(t *testing.T) {

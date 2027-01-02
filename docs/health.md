@@ -13,7 +13,11 @@ grpcurl -plaintext -d '{"service":"readiness"}' localhost:9090 grpc.health.v1.He
 | `readiness`, empty string, `jobq.v1.JobQueueService` | The last PostgreSQL pool ping succeeded and the process is accepting work. |
 | `jobq.v1.JobAdminService` | Same readiness check, registered only when admin RPCs are enabled. |
 
-Startup requires a successful database ping. After startup, one probe per replica runs every five seconds with a two-second timeout. All clients share the result. A failed ping marks readiness `NOT_SERVING` until the next success. Liveness stays healthy during database outages so a shared outage needn't trigger a restart of every replica.
+Startup requires a successful database ping. Before opening the listener, `jobqd` allows 30 seconds for transient connection failures, including PostgreSQL recovery or exhausted connection slots. Each ping has a five-second deadline. Retry delays start at 250–500 ms, double and cap at five seconds. Random delays spread out reconnects across replicas. Invalid credentials and missing databases fail immediately. Set a startup probe budget that allows for this wait.
+
+After startup, one probe per replica runs every five seconds with a two-second timeout. All clients share the result. A failed ping marks readiness `NOT_SERVING` until the next success. Liveness stays healthy during database outages so a shared outage needn't trigger a restart of every replica.
+
+pgxpool opens replacement connections as needed. New connections default to a five-second connect timeout unless `DATABASE_URL` supplies `connect_timeout`. The startup retry budget only covers probing; the server keeps checking [runtime recovery](chaos.md#database-outage) for as long as it runs.
 
 A slow pool checkout can also fail the probe. Check [pool waits](postgres-performance.md) when investigating readiness changes. A successful ping doesn't verify schema migrations or guarantee that a write will succeed.
 

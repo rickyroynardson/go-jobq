@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rickyroynardson/go-jobq/internal/backoff"
 	jobqv1 "github.com/rickyroynardson/go-jobq/proto/gen/jobq/v1"
 )
 
@@ -22,7 +23,7 @@ type Handler func(context.Context, *jobqv1.Job) error
 type Config struct {
 	Queues          []string
 	Concurrency     int           // Default 1.
-	PollInterval    time.Duration // Delay after empty polls or errors. Default 1s.
+	PollInterval    time.Duration // Empty poll delay and minimum error backoff. Default 1s.
 	Lease           time.Duration // Whole seconds. Default 1m.
 	ShutdownTimeout time.Duration // Grace period for active jobs. Default 30s.
 }
@@ -74,11 +75,18 @@ func Run(ctx context.Context, client jobqv1.JobQueueServiceClient, cfg Config, h
 	var workers sync.WaitGroup
 	for range cfg.Concurrency {
 		workers.Go(func() {
+			failures := backoff.New(cfg.PollInterval, 30*time.Second)
 			for ctx.Err() == nil {
 				start := time.Now()
 				poll, stop := context.WithTimeout(ctx, min(10*time.Second, cfg.Lease/2))
 				resp, err := client.Dequeue(poll, req)
 				stop()
+				delay := cfg.PollInterval
+				if err != nil {
+					delay = failures.Next()
+				} else {
+					failures.Reset()
+				}
 				if err == nil && resp.GetJob() != nil {
 					err = process(work, client, resp, cfg.Lease, start, handle)
 					if err == nil {
@@ -86,12 +94,12 @@ func Run(ctx context.Context, client jobqv1.JobQueueServiceClient, cfg Config, h
 					}
 				}
 				if err != nil && (ctx.Err() == nil || resp.GetJob() != nil) {
-					slog.ErrorContext(ctx, "worker operation failed", "job_id", resp.GetJob().GetId(), "err", err)
+					slog.ErrorContext(ctx, "worker operation failed", "job_id", resp.GetJob().GetId(), "err", err, "next_poll_in", delay)
 				}
 				select {
 				case <-ctx.Done():
 					return
-				case <-time.After(cfg.PollInterval):
+				case <-time.After(delay):
 				}
 			}
 		})

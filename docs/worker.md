@@ -60,4 +60,5 @@ Register at least one handler before starting. Duplicate names, nil handlers, an
 - Return `nil` to Ack or an error to [Nack](retries.md). Keep secrets out of errors; the server stores their text. A panic sends a generic failure.
 - Workers request a 60-second lease by default and renew every third of the lease. Any heartbeat failure cancels the handler and skips Ack/Nack. Pass the handler context to downstream calls and make effects idempotent.
 - Cancel the `Run` context to stop polling. Active jobs continue renewing during the grace period (default 30 seconds). After that, handlers receive cancellation. `Run` waits for them to exit.
-- Empty polls and RPC errors pause polling for `PollInterval` (default one second). Failed acknowledgments are logged; the server can redeliver unacknowledged jobs.
+- Empty polls pause for `PollInterval` (default one second). After a failed `Dequeue`, each goroutine independently backs off with jitter. Default delays are 1–2, 2–4, 4–8, 8–16, then 15–30 seconds. A configured interval above 30 seconds stays fixed. Cancellation interrupts the wait.
+- Any successful poll, including an empty one, resets backoff. This controls [outage traffic](chaos.md#database-outage) separately from the job's retry budget. A failed settlement is logged once and polling resumes after `PollInterval`. The server can redeliver unacknowledged jobs.

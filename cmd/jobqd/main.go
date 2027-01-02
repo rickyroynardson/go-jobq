@@ -71,7 +71,14 @@ func run() error {
 	pool, err := store.NewPool(startup, cfg.DatabaseURL, dbTracer)
 	if err != nil {
 		span.End()
-		return err
+		if ctx.Err() != nil {
+			return nil
+		}
+		// Connection errors may contain the database URL or server details.
+		if errors.Is(err, context.DeadlineExceeded) {
+			return errors.New("PostgreSQL startup timed out")
+		}
+		return errors.New("PostgreSQL startup failed; check DATABASE_URL and database access")
 	}
 	defer pool.Close()
 
