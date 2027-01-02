@@ -9,6 +9,7 @@ We're building a persistent job queue for background work. An application can sc
 - Recover work after a worker crashes and let workers acknowledge successful completion.
 - Keep [active claims valid across server replicas](chaos.md#what-if-the-queue-server-dies-instead) sharing PostgreSQL.
 - Route work to [ready replicas and drain in-flight RPCs](health.md) during shutdown.
+- Authenticate clients and limit queue operations by role with optional [mutual TLS](security.md).
 - Inspect and manually retry [dead-letter jobs](dead-letters.md) through the optional admin service.
 - Bound storage with optional [retention periods](retention.md) for succeeded and failed jobs.
 

@@ -5,6 +5,10 @@ migrations_dir := "migrations"
 default:
     @just --list
 
+# Issue seven-day demo certificates in a new .jobq-certs directory (OpenSSL 3)
+demo-certs:
+    bash examples/mtls.sh
+
 # Create a new migration: just migrate-create add_jobs_table
 [group('goose')]
 migrate-create name:

@@ -11,12 +11,15 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+
+	"github.com/rickyroynardson/go-jobq/internal/transport"
 )
 
 type Config struct {
 	Env              string
 	TelemetryEnabled bool
 	AdminEnabled     bool
+	TLS              transport.Files
 	LogLevel         slog.Level
 	// GRPCAddr is the address the gRPC server listens on, e.g. ":9090".
 	GRPCAddr string
@@ -42,12 +45,20 @@ func Load() (Config, error) {
 
 	cfg := Config{
 		Env: appEnv,
+		TLS: transport.Files{
+			Cert: os.Getenv("JOBQD_TLS_CERT_FILE"),
+			Key:  os.Getenv("JOBQD_TLS_KEY_FILE"),
+			CA:   os.Getenv("JOBQD_TLS_CLIENT_CA_FILE"),
+		},
 		TelemetryEnabled: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" &&
 			!strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true"),
 		GRPCAddr:    env("JOBQD_GRPC_ADDR", ":9090"),
 		DatabaseURL: env("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"),
 	}
 
+	if err := cfg.TLS.Validate(); err != nil {
+		return Config{}, fmt.Errorf("config: JOBQD_TLS: %w", err)
+	}
 	if err := cfg.LogLevel.UnmarshalText([]byte(env("JOBQD_LOG_LEVEL", "info"))); err != nil {
 		return Config{}, fmt.Errorf("config: JOBQD_LOG_LEVEL: %w", err)
 	}

@@ -4,7 +4,7 @@ Jobs in `failed` form the dead-letter queue. A final Nack moves a job there imme
 
 Failures stay available indefinitely unless [failed-job retention](retention.md) is enabled.
 
-The admin service is disabled by default. **It has no authentication** and shares the queue listener. For local development, start PostgreSQL, apply migrations, and bind `jobqd` to loopback:
+The admin service is disabled by default. With [mutual TLS](security.md), both methods require the admin role. **Plaintext mode has no authentication** and shares the queue listener. For trusted local development, start PostgreSQL, apply migrations, and bind `jobqd` to loopback:
 
 ```sh
 docker compose -f deploy/docker-compose.yml up -d

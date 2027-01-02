@@ -15,6 +15,9 @@ var envKeys = []string{
 	"JOBQD_GRPC_ADDR",
 	"JOBQD_LOG_LEVEL",
 	"JOBQD_ADMIN_ENABLED",
+	"JOBQD_TLS_CERT_FILE",
+	"JOBQD_TLS_KEY_FILE",
+	"JOBQD_TLS_CLIENT_CA_FILE",
 	"DATABASE_URL",
 	"JOBQD_DEFAULT_LEASE",
 	"JOBQD_SHUTDOWN_TIMEOUT",
@@ -41,6 +44,24 @@ func useEnvFile(t *testing.T, contents string) {
 		t.Fatalf("write .env: %v", err)
 	}
 	t.Chdir(dir)
+}
+
+func TestMutualTLSConfig(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load()
+	if err != nil || cfg.TLS.Enabled() {
+		t.Fatalf("unexpected default TLS configuration: %v", err)
+	}
+	t.Setenv("JOBQD_TLS_CERT_FILE", "server.pem")
+	t.Setenv("JOBQD_TLS_KEY_FILE", "server.key")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted TLS without a client CA")
+	}
+	t.Setenv("JOBQD_TLS_CLIENT_CA_FILE", "ca.pem")
+	cfg, err = Load()
+	if err != nil || !cfg.TLS.Enabled() {
+		t.Fatalf("expected mutual TLS: %v", err)
+	}
 }
 
 func TestRetentionConfig(t *testing.T) {

@@ -1,6 +1,6 @@
 # Run the job queue locally
 
-From the repository root, use three terminals. You'll need Go, Docker Compose, `just`, and Goose. These examples use plaintext gRPC and simulate work without contacting external services.
+From the repository root, use three terminals. You'll need Go, Docker Compose, `just`, and Goose. These examples default to plaintext gRPC and simulate work without contacting external services. For authenticated connections, see [mutual TLS](../docs/security.md).
 
 **1. Start PostgreSQL and jobqd** with the local defaults:
 

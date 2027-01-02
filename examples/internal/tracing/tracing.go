@@ -3,6 +3,7 @@ package tracing
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -17,14 +18,33 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/rickyroynardson/go-jobq/client"
+	"github.com/rickyroynardson/go-jobq/internal/transport"
 )
 
 // Connect owns both the local gRPC connection and the example's trace provider.
 func Connect(addr, service string) (*grpc.ClientConn, func(), error) {
-	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+	files := transport.Files{
+		Cert: os.Getenv("JOBQ_TLS_CERT_FILE"),
+		Key:  os.Getenv("JOBQ_TLS_KEY_FILE"),
+		CA:   os.Getenv("JOBQ_TLS_CA_FILE"),
+	}
+	creds := insecure.NewCredentials()
+	name := os.Getenv("JOBQ_TLS_SERVER_NAME")
+	if files.Enabled() || name != "" {
+		if name == "" {
+			return nil, nil, errors.New("JOBQ_TLS_SERVER_NAME is required for mutual TLS")
+		}
+		cfg, err := files.ClientTLS(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		creds = credentials.NewTLS(cfg)
+	}
+	opts := []grpc.DialOption{grpc.WithTransportCredentials(creds)}
 	var provider *trace.TracerProvider
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" && !strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true") {
 		ctx := context.Background()

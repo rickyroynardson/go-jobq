@@ -33,10 +33,10 @@ type replica struct {
 
 // Read the bound address from jobqd's startup log and keep draining stderr
 // so log output cannot block the server.
-func startReplica(t *testing.T, ctx context.Context, binary, url, bind string) replica {
+func startReplica(t *testing.T, ctx context.Context, binary, url, bind string, env ...string) replica {
 	t.Helper()
 	cmd := exec.CommandContext(ctx, binary)
-	cmd.Env = []string{"DATABASE_URL=" + url, "JOBQD_GRPC_ADDR=" + bind}
+	cmd.Env = append([]string{"DATABASE_URL=" + url, "JOBQD_GRPC_ADDR=" + bind}, env...)
 	logs, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -112,15 +112,21 @@ func observeReplicas(t *testing.T, ctx context.Context, c jobqv1.JobQueueService
 	t.Fatalf("expected RPCs to %v, saw %v", addrs, seen)
 }
 
-func TestReplicaRecovery(t *testing.T) {
-	pool := newTestPool(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	t.Cleanup(cancel)
+func buildJobqd(t *testing.T, ctx context.Context) string {
+	t.Helper()
 	binary := filepath.Join(t.TempDir(), "jobqd")
 	build := exec.CommandContext(ctx, "go", "build", "-o", binary, "../../cmd/jobqd")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build jobqd: %v: %s", err, output)
 	}
+	return binary
+}
+
+func TestReplicaRecovery(t *testing.T) {
+	pool := newTestPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	t.Cleanup(cancel)
+	binary := buildJobqd(t, ctx)
 	url := pool.Config().ConnConfig.ConnString()
 	first := startReplica(t, ctx, binary, url, "127.0.0.1:0")
 	second := startReplica(t, ctx, binary, url, "127.0.0.1:0")

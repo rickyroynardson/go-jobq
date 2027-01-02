@@ -1,6 +1,6 @@
 # Health checks and graceful shutdown
 
-`jobqd` exposes `grpc.health.v1.Health` on its existing gRPC listener. Use `Check` for a snapshot and `Watch` for changes. For local plaintext development:
+`jobqd` exposes `grpc.health.v1.Health` on its existing gRPC listener. Use `Check` for a snapshot and `Watch` for changes. With [mutual TLS](security.md), probes need a trusted client certificate. For local plaintext development:
 
 ```sh
 grpcurl -plaintext -d '{"service":"liveness"}' localhost:9090 grpc.health.v1.Health/Check

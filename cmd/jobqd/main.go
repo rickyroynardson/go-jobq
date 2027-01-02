@@ -46,7 +46,10 @@ func run() error {
 	local := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(local)
 	var dbTracer pgx.QueryTracer
-	var grpcOpts []grpc.ServerOption
+	grpcOpts, err := cfg.TLS.ServerOptions()
+	if err != nil {
+		return fmt.Errorf("configure gRPC: %w", err)
+	}
 	if cfg.TelemetryEnabled {
 		telemetry, err := observability.New(ctx, cfg.Env)
 		if err != nil {
@@ -101,7 +104,9 @@ func run() error {
 	jobqv1.RegisterJobQueueServiceServer(grpcServer, server.New(jobs, cfg.DefaultLease))
 	if cfg.AdminEnabled {
 		jobqv1.RegisterJobAdminServiceServer(grpcServer, server.NewAdmin(jobs))
-		slog.Warn("jobqd: unauthenticated admin RPCs enabled", "addr", lis.Addr().String())
+		if !cfg.TLS.Enabled() {
+			slog.Warn("jobqd: unauthenticated admin RPCs enabled", "addr", lis.Addr().String())
+		}
 	}
 	reflection.Register(grpcServer)
 
@@ -117,7 +122,8 @@ func run() error {
 	} else {
 		starts.Add(startup, 1)
 	}
-	slog.InfoContext(startup, "jobqd: listening", "addr", lis.Addr().String(), "env", cfg.Env, "telemetry_enabled", cfg.TelemetryEnabled)
+	slog.InfoContext(startup, "jobqd: listening", "addr", lis.Addr().String(), "env", cfg.Env,
+		"mtls", cfg.TLS.Enabled(), "admin", cfg.AdminEnabled, "telemetry_enabled", cfg.TelemetryEnabled)
 	span.End()
 
 	serveErr := make(chan error, 1)
